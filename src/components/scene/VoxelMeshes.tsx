@@ -28,22 +28,31 @@ const glowMaterial = (() => {
     shader.uniforms.uTime = glowUniforms.uTime;
     shader.uniforms.uAmp = glowUniforms.uAmp;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec3 aCentre;\nattribute vec2 aPhase;\nvarying float vPhase;')
+      .replace('#include <common>', '#include <common>\nattribute vec3 aCentre;\nattribute vec2 aPhase;\nvarying float vPhase;\nvarying vec2 vLavaUV;')
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
         vec3 pulseOrigin = (modelMatrix * vec4(aCentre, 1.0)).xyz;
+        vLavaUV = abs(normal.y) > 0.5 ? position.xz : vec2(position.x + position.z, position.y);
         float worldPhase = pulseOrigin.x * 0.8 + pulseOrigin.z * 0.6 + pulseOrigin.y * 0.5;
         vPhase = mix(worldPhase, aPhase.x, aPhase.y);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAmp;\nvarying float vPhase;')
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAmp;\nvarying float vPhase;\nvarying vec2 vLavaUV;')
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         // Orange / red lava only (not the cyan beacon block or the warm lamp caps): red dominates, green stays low.
         float isLava = step(diffuseColor.b + 0.02, diffuseColor.r) * step(diffuseColor.g, diffuseColor.r * 0.58);
-        diffuseColor.rgb *= 1.0 + isLava * uAmp * sin(uTime * ${PULSE_SPEED.toFixed(2)} + vPhase);
+        if (isLava > 0.5) {
+          // Four square texels per voxel. Rising phase carries the hot seams down vertical faces.
+          vec2 pixel = floor(vLavaUV * 8.0);
+          float row = pixel.y * 0.84 + uTime * 0.78;
+          float heat = sin(row + 1.7 * sin(pixel.x * 0.9)) + 0.52 * sin(row * 0.63 - pixel.x * 1.13);
+          vec3 magma = mix(diffuseColor.rgb, vec3(0.55, 0.048, 0.006), 0.82 * smoothstep(0.3, 1.05, -heat));
+          diffuseColor.rgb = mix(magma, vec3(1.0, 0.62, 0.063), 0.88 * smoothstep(0.48, 1.12, heat));
+          diffuseColor.rgb *= 1.0 + uAmp * 0.5 * sin(uTime * ${PULSE_SPEED.toFixed(2)} + vPhase);
+        }
         // Cool glow (beacon block, crystals) breathes a little too.
         float isCool = step(diffuseColor.r + 0.08, diffuseColor.b);
         diffuseColor.rgb *= 1.0 + isCool * uAmp * 0.8 * sin(uTime * 1.15 + vPhase);`,

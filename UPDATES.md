@@ -2,6 +2,9 @@
 
 ## 2026-12-06
 
+- Fixed all three cloud layers at their seeded positions and gave them crisp, shaded voxel faces.
+- Added red-orange and gold lava pixels, slow downward flow, and a soft crater glow.
+- Added a one-sentence project overview to the agent handoff.
 - Added the agent handoff and change log.
 - `9c060ac` Gave islands irregular footprints, varied elevations, angled bridges, stepping stones, and more biome detail. Added a cloud sea that fades in with zoom and translucent clouds over islands.
 - `06eaeb5` Expanded islands with tapered undersides, rope bridges, richer biomes, layered clouds, birds, and insects. Added face culling and centered the HUD.

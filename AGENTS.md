@@ -1,5 +1,7 @@
 # Portfolio handoff
 
+This personal portfolio lets visitors explore projects, experience, and milestones by selecting floating voxel islands or browsing a list.
+
 Read this at the start of every task. Before finishing, record every change in [UPDATES.md](UPDATES.md) with one short, dated bullet per change. Update this handoff in the same task whenever a major change affects the architecture, workflow, or outstanding work.
 
 - Add a project or milestone by appending one entry to `src/data/chunks.json`. Use a unique, stable ID and an unused integer grid cell. Terrain, bridges, camera bounds, and list views derive from the data.

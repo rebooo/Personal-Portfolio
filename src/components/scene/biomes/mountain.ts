@@ -161,6 +161,9 @@ export const mountain: BiomeSpec = {
     const s = st(c);
     // Crater pool.
     if (s.pool) {
+      const [px, pz] = columnToLocal(s.pool.i0 + 1, s.pool.j0 + 1);
+      const py = c.H[s.pool.i0 + 1][s.pool.j0 + 1] * VOXEL;
+      c.sprites.push({ p: [px, py + 0.08, pz], color: 0xff922e, size: 2.3, mode: 2, day: 0.18, phase: 0 });
       for (let i = s.pool.i0; i < s.pool.i0 + 3; i++) {
         for (let j = s.pool.j0; j < s.pool.j0 + 3; j++) {
           if (!c.inside(i, j)) continue;
