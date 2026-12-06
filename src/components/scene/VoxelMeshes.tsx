@@ -1,103 +1,122 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { VOXEL } from '../../data/loadChunks';
 import { nightFactor } from '../../state/useWorldStore';
 import { motionScale, sceneTime } from './motion';
-import type { GenVoxel } from './voxel';
 
-function fillInstances(mesh: THREE.InstancedMesh, voxels: GenVoxel[]) {
-  const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
-  voxels.forEach((v, i) => {
-    dummy.position.set(v.x, v.y, v.z);
-    dummy.scale.setScalar(v.s);
-    dummy.updateMatrix();
-    mesh.setMatrixAt(i, dummy.matrix);
-    mesh.setColorAt(i, color.setHex(v.color));
-  });
-  mesh.instanceMatrix.needsUpdate = true;
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-}
+/**
+ * Materials shared by every chunk (module-level: never disposed, they live as long as the page).
+ * Geometry comes pre-baked from the mesher with per-vertex colours.
+ */
 
-/** All lit (non-emissive) voxels of a chunk in ONE draw call. */
-export function VoxelMesh({ voxels }: { voxels: GenVoxel[] }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  useLayoutEffect(() => {
-    if (ref.current) fillInstances(ref.current, voxels);
-  }, [voxels]);
-  return (
-    <instancedMesh
-      ref={ref}
-      args={[undefined, undefined, voxels.length]}
-      castShadow
-      receiveShadow
-      frustumCulled={false}
-    >
-      <boxGeometry args={[VOXEL, VOXEL, VOXEL]} />
-      <meshStandardMaterial flatShading roughness={0.95} metalness={0} />
-    </instancedMesh>
-  );
-}
+const solidMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
 
 /** Pulse angular speed (rad/s): ~5.7 s period. */
 const PULSE_SPEED = 1.1;
 const PULSE_AMP = 0.12;
+const glowUniforms = { uTime: { value: 0 }, uAmp: { value: 0 } };
 
 /**
- * Emissive voxels (lava, flame, beacon tip). Unlit so the authored colours stay vivid;
- * brightness is a colour multiplier that rises with the night factor (lava keeps a
- * baseline glow by day). Lava-coloured voxels additionally pulse slowly, with a phase that follows
- * their WORLD position so neighbouring cracks never blink in unison (injected via onBeforeCompile;
- * still ONE draw call).
+ * Emissive voxels (lava, magma, glowing caps). Unlit so the authored colours stay vivid; brightness is a colour
+ * multiplier that rises with the night factor. Lava-coloured voxels additionally pulse slowly. The pulse phase
+ * follows the voxel's WORLD position (so neighbouring cracks never blink in unison) unless the mesher supplied an
+ * explicit phase (the lava stream, whose phase falls along the flow so it reads as a slow downhill wave).
  */
-export function GlowMesh({ voxels }: { voxels: GenVoxel[] }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uAmp: { value: 0 } }), []);
-  const mat = useMemo(() => {
-    const m = new THREE.MeshBasicMaterial({ toneMapped: false });
-    m.onBeforeCompile = (shader) => {
-      shader.uniforms.uTime = uniforms.uTime;
-      shader.uniforms.uAmp = uniforms.uAmp;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying float vPhase;')
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-          #ifdef USE_INSTANCING
-            vec4 pulseOrigin = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          #else
-            vec4 pulseOrigin = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          #endif
-          vPhase = pulseOrigin.x * 0.8 + pulseOrigin.z * 0.6 + pulseOrigin.y * 0.5;`,
-        );
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAmp;\nvarying float vPhase;')
-        .replace(
-          '#include <color_fragment>',
-          `#include <color_fragment>
-          // Orange/red lava only (not the cyan beacon tip): the red channel dominates.
-          float isLava = step(diffuseColor.b + 0.02, diffuseColor.r);
-          diffuseColor.rgb *= 1.0 + isLava * uAmp * sin(uTime * ${PULSE_SPEED.toFixed(2)} + vPhase);`,
-        );
-    };
-    return m;
-  }, [uniforms]);
-  useEffect(() => () => mat.dispose(), [mat]);
+const glowMaterial = (() => {
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = glowUniforms.uTime;
+    shader.uniforms.uAmp = glowUniforms.uAmp;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aCentre;\nattribute vec2 aPhase;\nvarying float vPhase;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vec3 pulseOrigin = (modelMatrix * vec4(aCentre, 1.0)).xyz;
+        float worldPhase = pulseOrigin.x * 0.8 + pulseOrigin.z * 0.6 + pulseOrigin.y * 0.5;
+        vPhase = mix(worldPhase, aPhase.x, aPhase.y);`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAmp;\nvarying float vPhase;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // Orange / red lava only (not the cyan beacon block or the warm lamp caps): red dominates, green stays low.
+        float isLava = step(diffuseColor.b + 0.02, diffuseColor.r) * step(diffuseColor.g, diffuseColor.r * 0.58);
+        diffuseColor.rgb *= 1.0 + isLava * uAmp * sin(uTime * ${PULSE_SPEED.toFixed(2)} + vPhase);`,
+      );
+  };
+  return m;
+})();
 
-  useLayoutEffect(() => {
-    if (ref.current) fillInstances(ref.current, voxels);
-  }, [voxels]);
-
-  useFrame(() => {
-    mat.color.setScalar(0.92 + 0.5 * nightFactor.current);
-    uniforms.uTime.value = sceneTime.current;
-    uniforms.uAmp.value = PULSE_AMP * motionScale.current;
+const waterUniforms = { uTime: { value: 0 } };
+/** Translucent pond water with a faint, slow brightness shimmer (driven by the frozen-able scene clock). */
+const waterMaterial = (() => {
+  const m = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.72,
+    roughness: 0.18,
+    metalness: 0,
+    depthWrite: false,
   });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = waterUniforms.uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vWater;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWater = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec2 vWater;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float shimmer = sin(vWater.x * 3.3 + uTime * 1.3) * sin(vWater.y * 2.9 - uTime) + 0.5 * sin((vWater.x + vWater.y) * 5.5 + uTime * 1.8);
+        diffuseColor.rgb *= 1.0 + 0.09 * shimmer;
+        diffuseColor.a *= 1.0 + 0.06 * shimmer;`,
+      );
+  };
+  return m;
+})();
 
+/** Opaque grid voxels of a chunk (face-culled, ambient-occluded): ONE draw call. */
+export function SolidMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, voxels.length]} material={mat} frustumCulled={false}>
-      <boxGeometry args={[VOXEL, VOXEL, VOXEL]} />
-    </instancedMesh>
+    <mesh geometry={geometry} material={solidMaterial} castShadow receiveShadow frustumCulled={false} raycast={() => null} />
+  );
+}
+
+/** Small lit boxes of a chunk (props, flowers, fences …), merged: ONE draw call. */
+export function DecorMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
+  return (
+    <mesh geometry={geometry} material={solidMaterial} castShadow receiveShadow frustumCulled={false} raycast={() => null} />
+  );
+}
+
+/** Emissive grid voxels of a chunk: ONE draw call. */
+export function GlowMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
+  useFrame(() => {
+    glowMaterial.color.setScalar(0.92 + 0.5 * nightFactor.current);
+    glowUniforms.uTime.value = sceneTime.current;
+    glowUniforms.uAmp.value = PULSE_AMP * motionScale.current;
+  });
+  return <mesh geometry={geometry} material={glowMaterial} frustumCulled={false} raycast={() => null} />;
+}
+
+/** Translucent water voxels of a chunk: ONE draw call. */
+export function WaterMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
+  useFrame(() => {
+    waterUniforms.uTime.value = sceneTime.current;
+  });
+  return <mesh geometry={geometry} material={waterMaterial} frustumCulled={false} raycast={() => null} renderOrder={1} />;
+}
+
+/** Dispose geometries when the owning chunk unmounts. */
+export function useDisposeGeometries(geos: (THREE.BufferGeometry | null)[]) {
+  useEffect(
+    () => () => {
+      geos.forEach((g) => g?.dispose());
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    geos,
   );
 }

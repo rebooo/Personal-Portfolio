@@ -5,6 +5,8 @@ import { chunks } from '../../data/loadChunks';
 import { useWorldStore } from '../../state/useWorldStore';
 import { CameraRig } from './CameraRig';
 import { ChunkTile } from './ChunkTile';
+import { Birds } from './Birds';
+import { Bridges } from './Bridges';
 import { Clouds } from './Clouds';
 import { AmbientMotes } from './AmbientMotes';
 import { Debris } from './Debris';
@@ -49,7 +51,9 @@ export default function WorldCanvas() {
       {chunks.map((c) => (
         <ChunkTile key={c.id} chunk={c} index={order.get(c.id) ?? 0} />
       ))}
+      <Bridges />
       <Clouds />
+      <Birds />
       <AmbientMotes />
       <Debris />
     </Canvas>

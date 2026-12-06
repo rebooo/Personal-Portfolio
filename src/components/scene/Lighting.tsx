@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { nightFactor, useWorldStore } from '../../state/useWorldStore';
@@ -14,17 +14,17 @@ const DAY = {
   amb: C('#ffffff'),
   ambI: 0.5,
   sky: C('#cfe8ff'),
-  ground: C('#5a4a3a'),
+  ground: C('#9a8468'),
   hemiI: 0.55,
 };
 const NIGHT = {
   sun: C('#8fa6ff'),
   sunI: 1.0,
   amb: C('#9fb4ff'),
-  ambI: 0.34,
+  ambI: 0.46,
   sky: C('#41609e'),
-  ground: C('#1d2540'),
-  hemiI: 0.7,
+  ground: C('#2c3862'),
+  hemiI: 0.85,
 };
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -38,6 +38,11 @@ export function Lighting() {
   const progress = useRef(0);
 
   const radius = Math.hypot(worldBox.width, worldBox.depth) / 2 + 6;
+  // Light sits along a fixed direction at a distance that scales with the world, so any chunk count stays inside the shadow frustum.
+  const lightPos = useMemo<[number, number, number]>(() => {
+    const dir = new THREE.Vector3(-12, 28, 16).normalize().multiplyScalar(radius + 26);
+    return [worldBox.cx + dir.x, dir.y, worldBox.cz + dir.z];
+  }, [radius]);
 
   // The directional light's target must live in the scene graph.
   useLayoutEffect(() => {
@@ -50,7 +55,7 @@ export function Lighting() {
     l.shadow.camera.top = radius;
     l.shadow.camera.bottom = -radius;
     l.shadow.camera.near = 1;
-    l.shadow.camera.far = 120;
+    l.shadow.camera.far = radius * 2 + 80;
     l.shadow.camera.updateProjectionMatrix();
     return () => {
       scene.remove(l.target);
@@ -83,11 +88,11 @@ export function Lighting() {
 
   return (
     <>
-      <hemisphereLight ref={hemi} args={['#cfe8ff', '#5a4a3a', DAY.hemiI]} />
+      <hemisphereLight ref={hemi} args={['#cfe8ff', '#9a8468', DAY.hemiI]} />
       <ambientLight ref={amb} intensity={DAY.ambI} />
       <directionalLight
         ref={sun}
-        position={[worldBox.cx - 12, 28, worldBox.cz + 16]}
+        position={lightPos}
         intensity={DAY.sunI}
         color="#fff0d6"
         castShadow

@@ -1,12 +1,27 @@
 import raw from './chunks.json';
 import type { Biome, Chunk } from '../types/chunk';
 
-/** Chunk footprint in world units (8 columns × 0.5 voxel). */
-export const CHUNK_SIZE = 4;
-export const CHUNK_GAP = 0.25;
-export const CHUNK_PITCH = CHUNK_SIZE + CHUNK_GAP;
+/** Edge length of one voxel in world units. */
 export const VOXEL = 0.5;
-export const COLUMNS = 8;
+/** Voxel columns along each side of a chunk. */
+export const COLUMNS = 12;
+/** Chunk footprint in world units (COLUMNS × VOXEL = 6). */
+export const CHUNK_SIZE = COLUMNS * VOXEL;
+/** Gap between neighbouring chunk footprints (bridged by rope-and-plank bridges). */
+export const CHUNK_GAP = 1.5;
+export const CHUNK_PITCH = CHUNK_SIZE + CHUNK_GAP;
+/** Deepest an underside column may hang below the base layer (voxels). */
+export const UNDERSIDE_DEPTH = 14;
+/** Tallest column any biome may build above the base layer (voxels); trees, monuments and peaks stay below it. */
+export const SURFACE_MAX = 14;
+/** Surface height (voxels) of the bridge landing pads – every biome carves its pads to exactly this. */
+export const LANDING_H = 3;
+/** The two centre columns of each edge hold the 2-wide bridge landing. */
+export const LANDING_COLS: readonly [number, number] = [COLUMNS / 2 - 1, COLUMNS / 2];
+/** How many columns deep the flat landing pad reaches into the chunk. */
+export const LANDING_DEPTH = 3;
+/** World-space top of the walking surface of a landing pad, chunk-local. */
+export const LANDING_Y = LANDING_H * VOXEL;
 
 const BIOMES: readonly Biome[] = ['plains', 'workshop', 'library', 'beacon', 'mountain'];
 
@@ -27,6 +42,27 @@ if (import.meta.env.DEV) {
     }
   }
 }
+
+export interface BridgeLink {
+  a: string;
+  b: string;
+  /** Axis the bridge spans: 'x' links grid (x, z) → (x + 1, z); 'z' links (x, z) → (x, z + 1). */
+  axis: 'x' | 'z';
+}
+
+/** One bridge for every pair of orthogonally adjacent grid cells that both hold a chunk (computed from the data). */
+export const bridgeLinks: BridgeLink[] = (() => {
+  const byCell = new Map(chunks.map((c) => [c.grid.join(','), c]));
+  const out: BridgeLink[] = [];
+  for (const c of chunks) {
+    const [x, z] = c.grid;
+    const east = byCell.get(`${x + 1},${z}`);
+    const south = byCell.get(`${x},${z + 1}`);
+    if (east) out.push({ a: c.id, b: east.id, axis: 'x' });
+    if (south) out.push({ a: c.id, b: south.id, axis: 'z' });
+  }
+  return out;
+})();
 
 export function getChunk(id: string | null | undefined): Chunk | undefined {
   return id ? chunks.find((c) => c.id === id) : undefined;

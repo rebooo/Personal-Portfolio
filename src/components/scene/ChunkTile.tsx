@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Chunk } from '../../types/chunk';
-import { CHUNK_SIZE, gridToWorld } from '../../data/loadChunks';
+import { CHUNK_SIZE, UNDERSIDE_DEPTH, VOXEL, gridToWorld } from '../../data/loadChunks';
 import { categoryStyle } from '../../data/categories';
 import { nightFactor, useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
@@ -11,12 +11,13 @@ import { ErrorBoundary } from '../ErrorBoundary';
 import { BiomeGeometry } from './BiomeGeometry';
 import { GlbChunk } from './GlbChunk';
 import { generateChunk } from './biomes';
-import { interaction, motionScale, sceneTime, smoothstep01 } from './motion';
+import { chunkOffsets, interaction, motionScale, sceneTime, smoothstep01 } from './motion';
 import { hashString, mulberry32 } from './voxel';
 
 const RISE_MS = 600;
 const STAGGER_MS = 110;
-const HIT_BOTTOM = -1.6;
+/** The clickable / outlined volume reaches this far below the base layer (the tapered tip is not clickable). */
+const HIT_BOTTOM = -UNDERSIDE_DEPTH * VOXEL * 0.45;
 const OUTLINE_DAY = new THREE.Color('#111111');
 const OUTLINE_NIGHT = new THREE.Color('#e6efff');
 /** Floating-island bob: ~6 s period, ±0.12, loosely out of sync between neighbours. */
@@ -46,6 +47,7 @@ export function ChunkTile({ chunk, index }: Props) {
 
   const position = useMemo(() => gridToWorld(chunk.grid), [chunk.grid]);
   const topY = useMemo(() => (chunk.model ? 3 : generateChunk(chunk).topY + 0.15), [chunk]);
+  const offset = useMemo(() => ({ y: 0, ready: false }), []);
   // Per-chunk phase from the grid (neighbours differ by ≤ ~0.4 rad) + a slowly wandering phase modulation
   // (period 5–7 s, ±0.18 rad) so the relative phase between neighbours stays bounded (≲ 0.9 rad) forever.
   const bob = useMemo(() => {
@@ -72,6 +74,14 @@ export function ChunkTile({ chunk, index }: Props) {
     },
     [outlineGeo],
   );
+
+  // Publish this tile's live vertical offset for the bridges (see motion.ts).
+  useEffect(() => {
+    chunkOffsets.set(chunk.id, offset);
+    return () => {
+      chunkOffsets.delete(chunk.id);
+    };
+  }, [chunk.id, offset]);
 
   // Don't leave a pointer cursor behind if this tile unmounts while hovered.
   useEffect(
@@ -113,6 +123,8 @@ export function ChunkTile({ chunk, index }: Props) {
     const target = active ? 0.15 : 0;
     liftY.current = reduced ? target : THREE.MathUtils.damp(liftY.current, target, 20, dt);
     lift.position.y = liftY.current;
+    offset.y = rise.position.y + liftY.current;
+    offset.ready = rise.visible && riseY > -0.2;
 
     outlineMat.current?.color.copy(OUTLINE_DAY).lerp(OUTLINE_NIGHT, nightFactor.current);
   });
@@ -151,6 +163,7 @@ export function ChunkTile({ chunk, index }: Props) {
         {/* Invisible hit box: the ONLY thing that receives pointer events (never the instanced meshes). */}
         <mesh
           position={[0, boxCenterY, 0]}
+          visible={false}
           onPointerOver={(e) => {
             e.stopPropagation();
             hoverIn();

@@ -2,9 +2,10 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentRef } from
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera } from '@react-three/drei';
 import * as THREE from 'three';
-import { getChunk, gridToWorld, worldBox } from '../../data/loadChunks';
+import { CHUNK_GAP, CHUNK_SIZE, chunks, getChunk, gridToWorld, worldBox } from '../../data/loadChunks';
 import { useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { generateChunk, worldYRange } from './biomes';
 import { MAX_DT, interaction, smoothstep01 } from './motion';
 
 // Initial (true-isometric-ish) viewing direction from the target to the camera.
@@ -15,38 +16,69 @@ const OFFSET = DIR.clone().multiplyScalar(DIST);
 const POLAR_MIN = THREE.MathUtils.degToRad(50);
 const POLAR_MAX = THREE.MathUtils.degToRad(64);
 
-// Vertical extent of the "world" we want visible: island tops down to the hanging columns.
-const Y_TOP = 4;
-const Y_BOTTOM = -7;
+// Vertical extent of the "world" we want visible, derived from the generated chunks: the tallest surface (props,
+// trees, peaks) down to the deepest underside tip, plus room for the bob.
+const Y_RANGE = worldYRange();
+const Y_TOP = Y_RANGE.top + 0.35;
+const Y_BOTTOM = Y_RANGE.bottom - 0.35;
 const TARGET_Y = (Y_TOP + Y_BOTTOM) / 2;
 
 const HUD_PAD = 130; // px reserved for HUD / breathing room when fitting vertically
 const NARROW = 768;
 const GLIDE_LAMBDA = 6.5; // ≈ 700 ms to settle
 const MIN_FACTOR = 0.6;
-const MAX_FACTOR = 3;
+const MAX_FACTOR = 4.5; // chunks are bigger and carry fine detail: allow a closer look
 
 const AUTO_ROTATE_SPEED = 0.35; // OrbitControls units (2π/60 rad/s per unit at 60 fps) ≈ 2°/s
 const AUTO_RAMP_S = 0.6; // ramp to / from standstill
 const AUTO_RESUME_MS = 4000; // idle time after the last user interaction before drifting again
 
-/** Horizontal circumscribed radius of the world box: the largest xz distance from its centre. */
-const WORLD_R = Math.hypot(worldBox.width, worldBox.depth) / 2;
+/**
+ * The scene's extreme points relative to the orbit target: every chunk's footprint corners at its tallest surface and
+ * at the rim of its underside, plus its real underside tip points (the tips only hang below the centre, not the corners).
+ */
+const EXTREMES: [number, number, number][] = (() => {
+  const out: [number, number, number][] = [];
+  const h = CHUNK_SIZE / 2;
+  for (const c of chunks) {
+    const data = generateChunk(c);
+    const [gx, , gz] = gridToWorld(c.grid);
+    const rx = gx - worldBox.cx;
+    const rz = gz - worldBox.cz;
+    for (const dx of [-h, h]) {
+      for (const dz of [-h, h]) out.push([rx + dx, data.topY + 0.35 - TARGET_Y, rz + dz], [rx + dx, -1.1 - TARGET_Y, rz + dz]);
+    }
+    for (const t of data.tips) out.push([rx + t[0], t[1] - 0.35 - TARGET_Y, rz + t[2]]);
+    out.push([rx, data.bottomY - 0.35 - TARGET_Y, rz]);
+  }
+  return out;
+})();
+const AZIMUTH_STEPS = 72;
 
 /**
- * Zoom (px per world unit) at which the whole archipelago fits with margin – independent of the camera
- * azimuth (worst case: the circumscribed radius) and of the allowed tilt (worst case over the polar range).
+ * Zoom (px per world unit) at which the whole archipelago fits with margin for EVERY azimuth (auto-rotate) and
+ * every allowed tilt: the exact projected half-extent of the scene's extreme points, measured from the (centred)
+ * orbit target, so it follows the data (any chunk count / layout).
  */
 function computeFit(w: number, h: number): number {
-  let worstV = 0;
+  let ex = 0;
+  let ey = 0;
   for (const polar of [POLAR_MIN, POLAR_MAX]) {
     const sinE = Math.cos(polar); // sine of the elevation above the horizon
     const cosE = Math.sin(polar);
-    worstV = Math.max(worstV, 2 * WORLD_R * sinE + (Y_TOP - Y_BOTTOM) * cosE);
+    for (let n = 0; n < AZIMUTH_STEPS; n++) {
+      const az = (n / AZIMUTH_STEPS) * Math.PI * 2;
+      const fx = -Math.sin(az); // horizontal view direction (camera → target)
+      const fz = -Math.cos(az);
+      for (const [px, py, pz] of EXTREMES) {
+        ex = Math.max(ex, Math.abs(px * fz - pz * fx));
+        ey = Math.max(ey, Math.abs((px * fx + pz * fz) * sinE + py * cosE));
+      }
+    }
   }
-  const margin = 1.15;
-  const zx = w / (2 * WORLD_R * margin);
-  const zy = Math.max(100, h - HUD_PAD) / (worstV * margin);
+  const margin = 1.08;
+  const zx = w / (2 * ex * margin);
+  const zy = Math.max(100, h - HUD_PAD) / (2 * ey * margin);
   return Math.max(4, Math.min(zx, zy));
 }
 
@@ -66,7 +98,9 @@ function frameFor(id: string | null, w: number, h: number, fit: number): Frame {
   const [gx, , gz] = gridToWorld(chunk.grid);
   const drawerW = w < NARROW ? 0 : Math.min(w * 0.46, 560);
   const freeW = Math.max(200, w - drawerW);
-  const wanted = Math.min((freeW * 0.6) / 6.5, (Math.max(100, h - HUD_PAD) * 0.62) / 6.5);
+  // A focused chunk should fill ~60 % of the free area: its visual span is the footprint plus a little breathing room.
+  const span = CHUNK_SIZE * 1.7;
+  const wanted = Math.min((freeW * 0.6) / span, (Math.max(100, h - HUD_PAD) * 0.62) / span);
   return { cx: gx, cz: gz, zoom: THREE.MathUtils.clamp(wanted, fit, fit * MAX_FACTOR), shiftPx: drawerW / 2 };
 }
 
@@ -225,7 +259,7 @@ export function CameraRig() {
       moveTo(cam, t, g.x, g.y);
     } else {
       // Free view: keep the target inside the world box (+ a small margin) at a fixed height.
-      const m = 1.5 + 60 / cam.zoom;
+      const m = CHUNK_GAP + 60 / cam.zoom;
       const cx = THREE.MathUtils.clamp(t.x, worldBox.minX - m, worldBox.maxX + m);
       const cz = THREE.MathUtils.clamp(t.z, worldBox.minZ - m, worldBox.maxZ + m);
       cam.position.x += cx - t.x;

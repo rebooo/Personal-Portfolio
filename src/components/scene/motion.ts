@@ -16,6 +16,13 @@ export const motionScale = { current: getReducedMotion() ? 0 : 1 };
 export const sceneTime = { current: 0 };
 export const sceneDt = { current: 0.016 };
 
+/**
+ * Live vertical offset of every chunk tile (load-in rise + bob + hover lift), written by `ChunkTile` each frame and
+ * read by `Bridges`, so the rope bridges flex with the islands they connect. `ready` is false until the tile has
+ * risen in.
+ */
+export const chunkOffsets = new Map<string, { y: number; ready: boolean }>();
+
 /** Longest frame delta we ever simulate (tab switches / long GC pauses). */
 export const MAX_DT = 0.1;
 

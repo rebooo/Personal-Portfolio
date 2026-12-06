@@ -1,31 +1,73 @@
-import { COLUMNS, VOXEL } from '../../data/loadChunks';
+import { COLUMNS, SURFACE_MAX, UNDERSIDE_DEPTH, VOXEL } from '../../data/loadChunks';
 
 export type Vec3 = [number, number, number];
 export type Rng = () => number;
 
-/** A single rendered voxel in chunk-local space (chunk centred on x/z = 0, y = 0 at the surface base). */
-export interface GenVoxel {
+/**
+ * A small lit box in chunk-local space (centre `p`, size `s`, optional yaw about its own centre). Everything that
+ * is not grid-aligned – flowers, fences, crates, book shelves, posts – is described this way and merged into
+ * ONE vertex-coloured geometry per chunk.
+ */
+export interface DecorBox {
+  p: Vec3;
+  s: Vec3;
+  c: number;
+  rotY?: number;
+}
+
+/** One hanging vine / root strand (chunk-local): `segs` boxes of ~0.5 each hanging from (x, y, z). */
+export interface VineStrand {
   x: number;
   y: number;
   z: number;
-  /** Uniform scale relative to a full voxel (bottom-aligned in its cell). */
-  s: number;
+  segs: number;
   color: number;
+  phase: number;
 }
 
+/**
+ * Typed, data-driven biome detail rendered by small components in `features/`. Add a new kind here, one
+ * component in `features/` and one case in `features/index.tsx`; any biome can then emit it.
+ */
+export type Feature =
+  /** Rising pixel smoke puffs. `pos` = emitter (chunk-local). */
+  | { kind: 'smoke'; pos: Vec3; scale?: number }
+  /** Beacon light beam starting at `pos`. */
+  | { kind: 'beam'; pos: Vec3 }
+  /** Open book floating above a lectern; `pos` = hover rest position. */
+  | { kind: 'floatingBook'; pos: Vec3 }
+  /** Flickering emissive furnace mouth + warm point light; `pos` = centre of the opening, `rotY` = facing yaw. */
+  | { kind: 'furnaceGlow'; pos: Vec3; rotY: number }
+  /** Standing lantern (flickering glow + point light); `pos` = foot. */
+  | { kind: 'lantern'; pos: Vec3 }
+  /** Campfire flames + warm point light; `pos` = foot. */
+  | { kind: 'campfire'; pos: Vec3 }
+  /** Glowing hot spot on the anvil face; `pos` = anvil foot. */
+  | { kind: 'anvilGlow'; pos: Vec3 }
+  /** Hovering, slowly turning gold cup; `pos` = pedestal foot. */
+  | { kind: 'trophy'; pos: Vec3 }
+  /** Day butterflies around `butterflies` (flower patches) and night fireflies around `fireflies` (tree tops). */
+  | { kind: 'critters'; butterflies: Vec3[]; fireflies: Vec3[] };
+
+export type FeatureKind = Feature['kind'];
+
 export interface ChunkData {
-  solid: GenVoxel[];
-  glow: GenVoxel[];
-  /** Surface spot (chunk-local) where the prop sits. */
+  grid: VoxelGrid;
+  decor: DecorBox[];
+  features: Feature[];
+  vines: VineStrand[];
+  /** Surface spot (chunk-local) where the `prop` from chunks.json sits. */
   anchor: Vec3;
-  /** Highest point of any voxel (chunk-local y). */
+  /** Highest point of anything rendered (chunk-local y). */
   topY: number;
-  /** Base of the beacon light beam, if the biome has one. */
-  beam?: Vec3;
-  /** Bottom of lava-dripping hanging columns (chunk-local) – ember spawn points. */
+  /** Lowest point of the underside (chunk-local y, negative). */
+  bottomY: number;
+  /** Bottom of lava drips / magma (chunk-local) – falling ember spawn points. */
   lavaTips: Vec3[];
-  /** Tops of lava voxels above the base slab (chunk-local) – rising-ember spawn points. */
+  /** Tops of surface lava voxels (chunk-local) – rising ember spawn points. */
   lavaSurface: Vec3[];
+  /** Low points of the underside (chunk-local) the floating debris gathers around. */
+  tips: Vec3[];
 }
 
 /** FNV-style string hash -> 32-bit seed. */
@@ -64,9 +106,9 @@ export function mixColor(a: number, b: number, t: number): number {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
-/** Smooth-ish 2D value noise over the 8×8 column grid, output 0..1. */
+/** Smooth-ish 2D value noise over the column grid, output 0..1. */
 export function makeNoise(rng: Rng): (x: number, z: number) => number {
-  const L = 6;
+  const L = Math.ceil(COLUMNS / 2) + 2;
   const lattice = Array.from({ length: L * L }, () => rng());
   const smooth = (t: number) => t * t * (3 - 2 * t);
   return (x, z) => {
@@ -84,57 +126,83 @@ export function makeNoise(rng: Rng): (x: number, z: number) => number {
   };
 }
 
-interface Cell {
-  i: number;
-  k: number;
-  j: number;
-  color: number;
-  s: number;
-  glow: boolean;
-}
+// ── Dense voxel grid ──────────────────────────────────────────────────────────────────────────────────────────
+
+export const CELL_EMPTY = 0;
+export const CELL_SOLID = 1;
+/** Emissive voxel (lava, magma, glowing caps). */
+export const CELL_GLOW = 2;
+/** Translucent voxel (pond water). */
+export const CELL_WATER = 3;
+
+/** Lowest / highest layer (k) a grid can hold: the deepest underside + a margin, tallest surface + a margin. */
+export const KMIN = -(UNDERSIDE_DEPTH + 2);
+export const KMAX = SURFACE_MAX + 3;
+export const KN = KMAX - KMIN + 1;
 
 export interface SetOpts {
-  s?: number;
   glow?: boolean;
+  water?: boolean;
+  /** Explicit lava pulse phase (otherwise derived from the world position in the shader). */
+  phase?: number;
 }
 
-/** Sparse voxel grid keyed by integer (column i, layer k, column j). Later writes override. */
+/**
+ * Dense voxel grid over (column i, layer k, column j). Layer k = 0 is the lowest surface voxel (the surface occupies
+ * k ≥ 0, the underside k < 0). Later writes override.
+ */
 export class VoxelGrid {
-  private cells = new Map<string, Cell>();
+  readonly cls = new Uint8Array(COLUMNS * KN * COLUMNS);
+  readonly col = new Uint32Array(COLUMNS * KN * COLUMNS);
+  /** NaN = default phase. */
+  readonly phase = new Float32Array(COLUMNS * KN * COLUMNS).fill(Number.NaN);
 
-  private key(i: number, k: number, j: number) {
-    return `${i},${k},${j}`;
+  idx(i: number, k: number, j: number) {
+    return ((k - KMIN) * COLUMNS + j) * COLUMNS + i;
+  }
+
+  inRange(i: number, k: number, j: number) {
+    return i >= 0 && i < COLUMNS && j >= 0 && j < COLUMNS && k >= KMIN && k <= KMAX;
   }
 
   set(i: number, k: number, j: number, color: number, opts: SetOpts = {}) {
-    this.cells.set(this.key(i, k, j), { i, k, j, color, s: opts.s ?? 1, glow: !!opts.glow });
+    if (!this.inRange(i, k, j)) return;
+    const n = this.idx(i, k, j);
+    this.cls[n] = opts.glow ? CELL_GLOW : opts.water ? CELL_WATER : CELL_SOLID;
+    this.col[n] = color;
+    this.phase[n] = opts.phase ?? Number.NaN;
   }
 
   setIfEmpty(i: number, k: number, j: number, color: number, opts: SetOpts = {}) {
-    if (!this.cells.has(this.key(i, k, j))) this.set(i, k, j, color, opts);
+    if (this.inRange(i, k, j) && this.cls[this.idx(i, k, j)] === CELL_EMPTY) this.set(i, k, j, color, opts);
+  }
+
+  clear(i: number, k: number, j: number) {
+    if (this.inRange(i, k, j)) this.cls[this.idx(i, k, j)] = CELL_EMPTY;
+  }
+
+  kind(i: number, k: number, j: number): number {
+    return this.inRange(i, k, j) ? this.cls[this.idx(i, k, j)] : CELL_EMPTY;
+  }
+
+  /** Solid or glow (i.e. blocks light / hides faces). */
+  opaque(i: number, k: number, j: number): boolean {
+    const c = this.kind(i, k, j);
+    return c === CELL_SOLID || c === CELL_GLOW;
   }
 
   has(i: number, k: number, j: number) {
-    return this.cells.has(this.key(i, k, j));
+    return this.kind(i, k, j) !== CELL_EMPTY;
   }
 
-  toVoxels(): { solid: GenVoxel[]; glow: GenVoxel[]; topY: number } {
-    const solid: GenVoxel[] = [];
-    const glow: GenVoxel[] = [];
-    let topY = 0;
-    const half = (COLUMNS - 1) / 2;
-    for (const c of this.cells.values()) {
-      const v: GenVoxel = {
-        x: (c.i - half) * VOXEL,
-        y: c.k * VOXEL + (c.s * VOXEL) / 2,
-        z: (c.j - half) * VOXEL,
-        s: c.s,
-        color: c.color,
-      };
-      topY = Math.max(topY, c.k * VOXEL + c.s * VOXEL);
-      (c.glow ? glow : solid).push(v);
-    }
-    return { solid, glow, topY };
+  color(i: number, k: number, j: number): number {
+    return this.col[this.idx(i, k, j)];
+  }
+
+  /** Highest occupied layer + 1 of a column (0 when empty above k = 0). */
+  top(i: number, j: number): number {
+    for (let k = KMAX; k >= 0; k--) if (this.kind(i, k, j) !== CELL_EMPTY) return k + 1;
+    return 0;
   }
 }
 
@@ -148,6 +216,7 @@ export function shuffled<T>(arr: readonly T[], rng: Rng): T[] {
   return a;
 }
 
+/** Chunk-local centre of a (possibly fractional) column. */
 export function columnToLocal(i: number, j: number): [number, number] {
   const half = (COLUMNS - 1) / 2;
   return [(i - half) * VOXEL, (j - half) * VOXEL];

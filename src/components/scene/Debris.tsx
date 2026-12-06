@@ -1,14 +1,15 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { VOXEL, chunks, gridToWorld, worldBox } from '../../data/loadChunks';
+import { VOXEL, chunks, gridToWorld } from '../../data/loadChunks';
 import { nightFactor } from '../../state/useWorldStore';
 import { motionScale, sceneDt, sceneTime } from './motion';
 import { generateChunk } from './biomes';
 import { mulberry32 } from './voxel';
 
 const DEBRIS_COLORS = [0x3a2d26, 0x5a463b, 0x2a2420, 0x6b4a2f, 0x4a3a30];
-const DEBRIS_COUNT = 30;
+/** Debris per chunk, gathered around its underside tips. */
+const DEBRIS_PER_CHUNK = 6;
 /** Sparse: the rising embers (LavaEmbers) carry most of the lava life; these are only the slow drips. */
 const EMBER_COUNT = 6;
 const BOB_AMP = 0.18;
@@ -27,7 +28,7 @@ interface Bit {
   angle0: number;
 }
 
-/** ~30 tiny cubes bobbing and slowly tumbling below the island. */
+/** A handful of tiny cubes per chunk bobbing and slowly tumbling around the tip of its tapered underside. */
 function FloatingDebris() {
   const ref = useRef<THREE.InstancedMesh>(null);
   // Reused for every instance of every frame – no per-frame allocations.
@@ -36,17 +37,27 @@ function FloatingDebris() {
 
   const bits = useMemo<Bit[]>(() => {
     const rng = mulberry32(99);
-    return Array.from({ length: DEBRIS_COUNT }, () => ({
-      x: worldBox.minX - 2 + rng() * (worldBox.width + 4),
-      y: -3.5 - rng() * 6.5,
-      z: worldBox.minZ - 2 + rng() * (worldBox.depth + 4),
-      size: (0.1 + rng() * 0.2) * VOXEL * 2,
-      speed: 0.35 + rng() * 0.55,
-      phase: rng() * Math.PI * 2,
-      axis: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
-      tumble: (0.1 + rng() * 0.25) * (rng() < 0.5 ? -1 : 1),
-      angle0: rng() * Math.PI * 2,
-    }));
+    const out: Bit[] = [];
+    for (const c of chunks) {
+      const [ox, , oz] = gridToWorld(c.grid);
+      const tips = generateChunk(c).tips;
+      if (tips.length === 0) continue;
+      for (let n = 0; n < DEBRIS_PER_CHUNK; n++) {
+        const tip = tips[Math.floor(rng() * Math.min(tips.length, 5))];
+        out.push({
+          x: ox + tip[0] + (rng() - 0.5) * 3.2,
+          y: tip[1] - 0.4 - rng() * 2.8,
+          z: oz + tip[2] + (rng() - 0.5) * 3.2,
+          size: (0.1 + rng() * 0.2) * VOXEL * 2,
+          speed: 0.35 + rng() * 0.55,
+          phase: rng() * Math.PI * 2,
+          axis: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
+          tumble: (0.1 + rng() * 0.25) * (rng() < 0.5 ? -1 : 1),
+          angle0: rng() * Math.PI * 2,
+        });
+      }
+    }
+    return out;
   }, []);
 
   const write = (t: number, ms: number) => {
@@ -82,8 +93,9 @@ function FloatingDebris() {
     write(sceneTime.current, ms);
   });
 
+  if (bits.length === 0) return null;
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, DEBRIS_COUNT]} castShadow frustumCulled={false}>
+    <instancedMesh ref={ref} args={[undefined, undefined, bits.length]} castShadow frustumCulled={false} raycast={() => null}>
       <boxGeometry args={[1, 1, 1]} />
       <meshStandardMaterial flatShading roughness={0.95} />
     </instancedMesh>

@@ -1,12 +1,15 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { worldBox } from '../../data/loadChunks';
+import { SURFACE_MAX, UNDERSIDE_DEPTH, VOXEL, worldBox } from '../../data/loadChunks';
 import { nightFactor } from '../../state/useWorldStore';
 import { motionScale, sceneTime } from './motion';
 import { mulberry32 } from './voxel';
 
-const COUNT = 80;
+const COUNT = 64;
+/** Vertical volume: from below the deepest underside tips to a little above the tallest surface. */
+const Y_LO = -UNDERSIDE_DEPTH * VOXEL - 0.5;
+const Y_HI = SURFACE_MAX * VOXEL + 1.5;
 
 const VERT = /* glsl */ `
 attribute vec4 aRnd;   // x: phase, y: speed, z: night-visibility, w: size
@@ -55,7 +58,7 @@ void main() {
 }
 `;
 
-/** ~80 sparse dust motes (day) / fireflies (night) in a volume around the island: ONE Points, GPU-animated. */
+/** ~64 sparse dust motes (day) / fireflies (night) in a volume around the island: ONE Points, GPU-animated. */
 export function AmbientMotes() {
   const geometry = useMemo(() => {
     const rng = mulberry32(777);
@@ -64,7 +67,7 @@ export function AmbientMotes() {
     const amp = new Float32Array(COUNT * 3);
     for (let i = 0; i < COUNT; i++) {
       pos[i * 3] = worldBox.minX - 3 + rng() * (worldBox.width + 6);
-      pos[i * 3 + 1] = -6 + rng() * 15;
+      pos[i * 3 + 1] = Y_LO + rng() * (Y_HI - Y_LO);
       pos[i * 3 + 2] = worldBox.minZ - 3 + rng() * (worldBox.depth + 6);
       rnd[i * 4] = rng();
       rnd[i * 4 + 1] = 0.6 + rng() * 0.8;

@@ -47,7 +47,7 @@ Requires Node `^20.19` or `>=22.12` (a Vite 8 requirement).
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id` | string | Unique. Also seeds the procedural terrain, so the same id always looks the same. |
-| `grid` | `[x, z]` | Integer grid cell. Any integers, including negative. Each cell is one 4×4 chunk; keep cells unique. |
+| `grid` | `[x, z]` | Integer grid cell. Any integers, including negative. Each cell is one 6×6 chunk (12×12 voxel columns); keep cells unique. Chunks on orthogonally adjacent cells are joined by a rope bridge automatically. |
 | `biome` | see below | Terrain style. |
 | `prop` | see below | Optional small object standing on the chunk. |
 | `title` | string | Shown on hover and in the drawer. |
@@ -61,28 +61,56 @@ Requires Node `^20.19` or `>=22.12` (a Vite 8 requirement).
 
 In development the console warns about duplicate ids, duplicate grid cells and unknown biomes.
 
+### Chunks, landings and bridges
+
+A chunk is **12 × 12 voxel columns** (`COLUMNS`, voxel = 0.5 → **6 × 6 world units**) with `CHUNK_GAP = 1.5` between neighbouring footprints. Every chunk gets four flat 2-wide *landing pads* (surface height `LANDING_H`) at the middle of each edge, and for every pair of orthogonally adjacent grid cells that both hold a chunk (`bridgeLinks` in `loadChunks.ts`, derived from the data) one rope-and-plank bridge spans the gap. All bridges share two instanced meshes; each plank is re-placed every frame between the two endpoint chunks' live vertical offsets (`chunkOffsets` in `motion.ts`: load-in rise + bob + hover lift) with a small sag, so the bridges flex as the islands bob out of phase.
+
+Below the surface every island has a tapered, stepped, off-centre rock underside (dirt → stone → dark rock, up to `UNDERSIDE_DEPTH` voxels deep at the tip) with exposed coal / iron / copper / gold on the outer shell, a few magma pockets, and hanging vines (green on grassy biomes) or roots. Tallest allowed column: `SURFACE_MAX` voxels (a dev-mode warning fires if a biome exceeds it); camera framing, clouds, birds, motes and debris are all derived from these constants and the generated chunks.
+
 ### Biomes
 
 | Biome | Look |
 | --- | --- |
-| `plains` | Grass, leafy trees, a pond, flowers |
-| `workshop` | Sandstone terraces and crates |
-| `library` | Dense pine forest and a clearing |
-| `beacon` | Stone plateau with a glass pillar; a vertical light beam (faint by day, strong at night) with rising motes and a cyan point light |
-| `mountain` | Basalt peak with pulsing lava cracks, rising embers and a snow cap |
+| `plains` | Grass, tall oaks and birches, a sunken pond with shimmering water, flowers, a fence and a signpost; butterflies by day, fireflies by night |
+| `workshop` | Sandstone terraces, a stone furnace with a flickering glowing mouth and a smoking brick chimney, workbench, crates, cacti |
+| `library` | Mossy cobblestone courtyard, three bookshelves, a lectern with a floating, turning open book, a lantern, pines around; butterflies / fireflies |
+| `beacon` | A stepped monument (iron tier → stone tier → glass-bright beacon block) with four lamp pillars; a light beam (faint by day, strong at night) with rising motes and a cyan point light |
+| `mountain` | Stacked dark strata, a crater lake of lava, a lava stream that runs down the slope, over the cliff and the underside and ends in a drip; glowing ore on the cliffs, embers |
 
 ### Props
 
-`campfire`, `anvil`, `bookshelf`, `lantern`, `trophy`. Campfires and lanterns cast warm light at night.
+`campfire`, `anvil`, `bookshelf`, `lantern`, `trophy`. A prop stands in the flat clearing at the biome's anchor; biomes know about it so nothing doubles up (the library's own bookshelves and lantern step aside for a `bookshelf` / `lantern` prop; a campfire gets its own smoke). A prop is just data: static boxes merged into the chunk's decor mesh (`propBoxes`) plus typed features for its animated parts (`propFeatures`), both in `src/components/scene/props/index.ts`.
 
-To add your own biome, add the name to the `Biome` union in `src/types/chunk.ts` and one entry in `BIOME_SPECS` (`src/components/scene/biomes.ts`). Props work the same way via `src/components/scene/props/index.tsx`.
+### Features
+
+Biomes emit a typed list of **features**; small components render them (`src/components/scene/features/`), so any future biome can reuse them:
+
+| Feature | What it is |
+| --- | --- |
+| `smoke` | Slow rising pixel smoke puffs (campfire, chimney) |
+| `beam` | Beacon light beam, motes and point light |
+| `floatingBook` | Open book bobbing and turning above a lectern, with sparkles |
+| `furnaceGlow` | Flickering emissive furnace mouth + warm point light (scaled by night) |
+| `lantern`, `campfire`, `anvilGlow`, `trophy` | Animated parts of the props |
+| `critters` | Butterflies over flower patches by day, fireflies above the treetops at night |
+
+### Add a biome
+
+1. Add the name to the `Biome` union in `src/types/chunk.ts`.
+2. Add one `BiomeSpec` (`src/components/scene/biomes/<name>.ts`: heights, top/body colours, `decorate`) and register it in `BIOME_SPECS` (`biomes/index.ts`). `decorate` gets a context with the voxel grid, the column height map, `box()` for small decorations, `reserve()` for cells to keep free and `features`.
+
+### Add a feature
+
+1. Add a member to the `Feature` union in `src/components/scene/voxel.ts` (e.g. `{ kind: 'windmill'; pos: Vec3 }`).
+2. Write its component in `src/components/scene/features/` – animate with `sceneTime` / `sceneDt` / `motionScale` from `motion.ts` (so reduced motion freezes it), `nightFactor` for night effects, mutate refs / uniforms in `useFrame`, never `setState`.
+3. Add a `case` for it in `features/index.tsx`, then push `{ kind: 'windmill', pos }` from any biome's `decorate` (or from a prop in `props/index.ts`).
 
 ## Swap a chunk for a hand-made `.glb`
 
 1. Put the file in `public/`, for example `public/models/workshop.glb`.
 2. Set `"model": "models/workshop.glb"` on the chunk in `chunks.json`.
 
-The model is scaled to fit the 4×4 footprint and rests on the ground; the procedural terrain is used as a placeholder while it loads (and if it fails to load). Hover/click still use the chunk's invisible hit box, so nothing else needs to change.
+The model is scaled to fit the 6×6 footprint and rests on the ground; the procedural terrain is used as a placeholder while it loads (and if it fails to load). Hover/click still use the chunk's invisible hit box, so nothing else needs to change.
 
 ## Deploy to GitHub Pages
 
@@ -107,7 +135,7 @@ Drop your PDF at `public/resume.pdf`. The starter data already points `links.res
 ## Notes
 
 - **Controls:** left-drag / one finger rotates (azimuth only; the tilt is clamped to ±7° around the iso angle), right-drag / two fingers pans (clamped to the world), scroll / pinch zooms. The map auto-rotates slowly and eases to a stop while you interact, hover a chunk, have a chunk or list open, or the tab is hidden.
-- **Idle motion** (island bob, debris tumble, clouds, motes, beam pulse, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
-- `prefers-reduced-motion` is respected (live, no reload): no load-in rise, bob, auto-rotate, drift, pulses, embers or flicker; camera moves snap and day/night switches instantly. User-initiated orbit/zoom still works.
-- Every chunk adds a few draw calls (one instanced mesh for lit voxels, one for emissive voxels). Campfires, lanterns and beacons each add a point light, so avoid dozens of them.
+- **Idle motion** (island bob, bridge flex, debris tumble, two cloud bands, birds, butterflies / fireflies, smoke, vine sway, water shimmer, floating book, motes, beam pulse, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
+- `prefers-reduced-motion` is respected (live, no reload): no load-in rise, bob, auto-rotate, drift, pulses, embers, flicker, birds, butterflies, smoke, vine sway or water shimmer (everything stays visible, just still); camera moves snap and day/night switches instantly. User-initiated orbit/zoom still works.
+- Rendering budget: grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more. The default five-chunk world renders in ≈ 60 draw calls and ≈ 30k triangles including the shadow pass. Campfires, lanterns, the furnace and beacons each add a point light, so avoid dozens of them.
 - If WebGL is unavailable the app skips the canvas and opens the Projects list.
