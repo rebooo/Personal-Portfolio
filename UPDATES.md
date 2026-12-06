@@ -2,10 +2,11 @@
 
 ## 2026-12-06
 
-- Updated Beyond Work Valorant record titles to PlayVS National Champion and 2x IHSEA Valorant State Champion.
+- Renamed Beyond Work to Side Quests in navigation, chunk title, and docs.
+- Updated Side Quests Valorant record titles to PlayVS National Champion and 2x IHSEA Valorant State Champion.
 - Set no-cache meta on `index.html` so reboo.win picks up new hashed bundles after deploys instead of a stale shell.
 - Added an original voxel wordmark, compact navigation, and solid map panels with locally hosted Bungee, Space Grotesk, and DM Sans.
-- Added the detached Beyond Work arcade island and a data-driven Valorant record accessible from the map or navigation.
+- Added the detached Side Quests arcade island and a data-driven Valorant record accessible from the map or navigation.
 - Refined lava into slower gold and red-orange channels that soften at a distance.
 - Fixed all three cloud layers at their seeded positions and gave them crisp, shaded voxel faces.
 - Added red-orange and gold lava pixels, slow downward flow, and a soft crater glow.

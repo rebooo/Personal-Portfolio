@@ -58,7 +58,7 @@ export function TopHud() {
           </button>
           {personal && (
             <button type="button" aria-pressed={personalOpen} onClick={() => { openList(null); select(personal.id); }}>
-              Beyond Work
+              Side Quests
             </button>
           )}
           {resumeHref ? (

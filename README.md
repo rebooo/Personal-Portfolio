@@ -53,12 +53,12 @@ Requires Node `^20.19` or `>=22.12` (a Vite 8 requirement).
 | `prop` | see below | Optional small object standing on the chunk. |
 | `elevation` | number | Optional island height above the base plane, in world units (may be negative). Default per biome (beacon +1.5, mountain +0.6, library +0.25, plains 0, workshop −0.5, arcade +0.2) plus a small hashed jitter (±0.2); an explicit value is used as given. |
 | `title` | string | Shown on hover and in the drawer. |
-| `category` | `about` `project` `experience` `contact` `milestone` `personal` | Beyond Work opens the first personal island. The Projects list shows `project`, `experience` and `milestone`. |
+| `category` | `about` `project` `experience` `contact` `milestone` `personal` | Side Quests opens the first personal island. The Projects list shows `project`, `experience` and `milestone`. |
 | `date` | `"YYYY-MM"` or `"YYYY-MM-DD"` | Optional. Powers the Timeline (newest first) and the "Latest" toast (the newest dated chunk). Undated chunks go under "Always here". |
 | `summary` | string | Lead paragraph. |
 | `tags` | string[] | Chips. |
 | `content` | string or string[] | A string is split into paragraphs on blank lines; an array renders as bullet points. |
-| `sections` | { title, entries: string[] }[] | Optional titled lists below the write-up. Append achievements or future topics to the Beyond Work entry here. |
+| `sections` | { title, entries: string[] }[] | Optional titled lists below the write-up. Append achievements or future topics to the Side Quests entry here. |
 | `links` | object | Optional: `github`, `demo`, `external`, `resume`, `linkedin`, `email`. `email` becomes a `mailto:` link. `resume` may be relative to `public/` (for example `"resume.pdf"`). |
 | `model` | string | Optional `.glb` path (see below). Replaces the procedural visual. |
 
