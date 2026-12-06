@@ -341,6 +341,9 @@ export function generateChunk(chunk: Chunk): ChunkData {
 
   // 5. flatten to render lists
   const { solid, glow, topY } = grid.toVoxels();
+  const lavaSurface = glow
+    .filter((v) => v.y > 0 && LAVA.includes(v.color))
+    .map((v): Vec3 => [v.x, v.y + (v.s * VOXEL) / 2, v.z]);
   const [lx, lz] = columnToLocal(ai, aj);
   const anchorY = H[ai][aj] * VOXEL;
   const data: ChunkData = {
@@ -350,6 +353,7 @@ export function generateChunk(chunk: Chunk): ChunkData {
     topY: Math.max(topY, anchorY + 1.1),
     beam: extras.beam,
     lavaTips,
+    lavaSurface,
   };
   cache.set(cacheKey, data);
   return data;

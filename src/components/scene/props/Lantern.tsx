@@ -2,15 +2,22 @@ import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { nightFactor } from '../../../state/useWorldStore';
+import { motionScale, sceneTime } from '../motion';
 import { Block } from './shared';
+
+/** Irregular, gentle flicker: three incommensurate sines, normalised to [-1, 1]. */
+function flicker(t: number) {
+  return 0.5 * Math.sin(t * 5.3) + 0.3 * Math.sin(t * 8.7 + 1.3) + 0.2 * Math.sin(t * 13.1 + 2.1);
+}
 
 export function Lantern() {
   const glow = useRef<THREE.MeshBasicMaterial>(null);
   const light = useRef<THREE.PointLight>(null);
   useFrame(() => {
     const n = nightFactor.current;
-    glow.current?.color.setScalar(0.75 + 0.7 * n);
-    if (light.current) light.current.intensity = n * 7;
+    const f = 1 + 0.08 * motionScale.current * flicker(sceneTime.current); // ±8 %
+    glow.current?.color.setScalar((0.75 + 0.7 * n) * f);
+    if (light.current) light.current.intensity = (0.4 + 6.6 * n) * f;
   });
   return (
     <group>

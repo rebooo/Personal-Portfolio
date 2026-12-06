@@ -1,6 +1,6 @@
 # Voxel Portfolio
 
-A static, interactive 3D portfolio: a floating voxel island made of **chunks**. Each chunk is a project, a job, a skill set or a milestone. Pan and zoom the isometric map, click a chunk to open its details, or use the Projects / Timeline lists.
+A static, interactive 3D portfolio: a floating voxel island made of **chunks**. Each chunk is a project, a job, a skill set or a milestone. Rotate, pan and zoom the isometric map, click a chunk to open its details, or use the Projects / Timeline lists.
 
 Built with React 19, Vite, TypeScript, three.js via React Three Fiber + drei, Tailwind CSS v4, Framer Motion and Zustand. No backend.
 
@@ -68,8 +68,8 @@ In development the console warns about duplicate ids, duplicate grid cells and u
 | `plains` | Grass, leafy trees, a pond, flowers |
 | `workshop` | Sandstone terraces and crates |
 | `library` | Dense pine forest and a clearing |
-| `beacon` | Stone plateau with a glass pillar; a light beam shoots up at night |
-| `mountain` | Basalt peak with lava cracks and a snow cap |
+| `beacon` | Stone plateau with a glass pillar; a vertical light beam (faint by day, strong at night) with rising motes and a cyan point light |
+| `mountain` | Basalt peak with pulsing lava cracks, rising embers and a snow cap |
 
 ### Props
 
@@ -106,6 +106,8 @@ Drop your PDF at `public/resume.pdf`. The starter data already points `links.res
 
 ## Notes
 
-- `prefers-reduced-motion` is respected: no load-in rise, no cloud/debris drift, instant camera moves and instant day/night.
-- Every chunk adds a few draw calls (one instanced mesh for lit voxels, one for emissive voxels). Campfires and lanterns each add a point light, so avoid dozens of them.
+- **Controls:** left-drag / one finger rotates (azimuth only; the tilt is clamped to ±7° around the iso angle), right-drag / two fingers pans (clamped to the world), scroll / pinch zooms. The map auto-rotates slowly and eases to a stop while you interact, hover a chunk, have a chunk or list open, or the tab is hidden.
+- **Idle motion** (island bob, debris tumble, clouds, motes, beam pulse, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
+- `prefers-reduced-motion` is respected (live, no reload): no load-in rise, bob, auto-rotate, drift, pulses, embers or flicker; camera moves snap and day/night switches instantly. User-initiated orbit/zoom still works.
+- Every chunk adds a few draw calls (one instanced mesh for lit voxels, one for emissive voxels). Campfires, lanterns and beacons each add a point light, so avoid dozens of them.
 - If WebGL is unavailable the app skips the canvas and opens the Projects list.

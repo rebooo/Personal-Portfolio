@@ -1,20 +1,19 @@
-import { useLayoutEffect, useMemo, useRef, type ComponentRef } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { MapControls, OrthographicCamera } from '@react-three/drei';
+import { OrbitControls, OrthographicCamera } from '@react-three/drei';
 import * as THREE from 'three';
 import { getChunk, gridToWorld, worldBox } from '../../data/loadChunks';
 import { useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { MAX_DT, interaction, smoothstep01 } from './motion';
 
-// Fixed (true-isometric-ish) viewing direction from the target to the camera.
+// Initial (true-isometric-ish) viewing direction from the target to the camera.
 const DIR = new THREE.Vector3(1, 0.9, 1).normalize();
 const DIST = 60;
 const OFFSET = DIR.clone().multiplyScalar(DIST);
-const FORWARD = DIR.clone().negate();
-const RIGHT = new THREE.Vector3().crossVectors(FORWARD, new THREE.Vector3(0, 1, 0)).normalize();
-const UP = new THREE.Vector3().crossVectors(RIGHT, FORWARD).normalize();
-// Horizontal screen-right (x/z only) used to shift the focus target for the side drawer.
-const RIGHT_XZ = new THREE.Vector2(RIGHT.x, RIGHT.z).normalize();
+/** Polar angle (from +y) of the initial view ≈ 57.5°; the user may only tilt a few degrees either way. */
+const POLAR_MIN = THREE.MathUtils.degToRad(50);
+const POLAR_MAX = THREE.MathUtils.degToRad(64);
 
 // Vertical extent of the "world" we want visible: island tops down to the hanging columns.
 const Y_TOP = 4;
@@ -27,65 +26,81 @@ const GLIDE_LAMBDA = 6.5; // ≈ 700 ms to settle
 const MIN_FACTOR = 0.6;
 const MAX_FACTOR = 3;
 
-interface View {
-  x: number;
-  z: number;
-  zoom: number;
-}
+const AUTO_ROTATE_SPEED = 0.35; // OrbitControls units (2π/60 rad/s per unit at 60 fps) ≈ 2°/s
+const AUTO_RAMP_S = 0.6; // ramp to / from standstill
+const AUTO_RESUME_MS = 4000; // idle time after the last user interaction before drifting again
 
-/** Zoom (px per world unit) at which the whole archipelago fits with margin. */
+/** Horizontal circumscribed radius of the world box: the largest xz distance from its centre. */
+const WORLD_R = Math.hypot(worldBox.width, worldBox.depth) / 2;
+
+/**
+ * Zoom (px per world unit) at which the whole archipelago fits with margin – independent of the camera
+ * azimuth (worst case: the circumscribed radius) and of the allowed tilt (worst case over the polar range).
+ */
 function computeFit(w: number, h: number): number {
-  let minR = Infinity;
-  let maxR = -Infinity;
-  let minU = Infinity;
-  let maxU = -Infinity;
-  const p = new THREE.Vector3();
-  for (const x of [worldBox.minX, worldBox.maxX]) {
-    for (const z of [worldBox.minZ, worldBox.maxZ]) {
-      for (const y of [Y_BOTTOM, Y_TOP]) {
-        p.set(x, y, z);
-        const r = p.dot(RIGHT);
-        const u = p.dot(UP);
-        minR = Math.min(minR, r);
-        maxR = Math.max(maxR, r);
-        minU = Math.min(minU, u);
-        maxU = Math.max(maxU, u);
-      }
-    }
+  let worstV = 0;
+  for (const polar of [POLAR_MIN, POLAR_MAX]) {
+    const sinE = Math.cos(polar); // sine of the elevation above the horizon
+    const cosE = Math.sin(polar);
+    worstV = Math.max(worstV, 2 * WORLD_R * sinE + (Y_TOP - Y_BOTTOM) * cosE);
   }
   const margin = 1.15;
-  const zx = w / ((maxR - minR) * margin);
-  const zy = Math.max(100, h - HUD_PAD) / ((maxU - minU) * margin);
+  const zx = w / (2 * WORLD_R * margin);
+  const zy = Math.max(100, h - HUD_PAD) / (worstV * margin);
   return Math.max(4, Math.min(zx, zy));
 }
 
-function viewFor(id: string | null, w: number, h: number, fit: number): View {
+/** What the camera is framing: the whole world, or one chunk shifted into the free half beside the drawer. */
+interface Frame {
+  /** World xz of the focus (chunk centre, or the world centre). */
+  cx: number;
+  cz: number;
+  zoom: number;
+  /** Screen-right shift of the camera target in px (0 = centred); converted with the live zoom. */
+  shiftPx: number;
+}
+
+function frameFor(id: string | null, w: number, h: number, fit: number): Frame {
   const chunk = getChunk(id);
-  if (!chunk) return { x: worldBox.cx, z: worldBox.cz, zoom: fit };
+  if (!chunk) return { cx: worldBox.cx, cz: worldBox.cz, zoom: fit, shiftPx: 0 };
   const [gx, , gz] = gridToWorld(chunk.grid);
   const drawerW = w < NARROW ? 0 : Math.min(w * 0.46, 560);
   const freeW = Math.max(200, w - drawerW);
   const wanted = Math.min((freeW * 0.6) / 6.5, (Math.max(100, h - HUD_PAD) * 0.62) / 6.5);
-  const zoom = THREE.MathUtils.clamp(wanted, fit, fit * MAX_FACTOR);
-  // Put the camera target to the right of the chunk so the chunk lands mid-way through the free (left) area.
-  const off = drawerW / 2 / zoom;
-  return { x: gx + RIGHT_XZ.x * off, z: gz + RIGHT_XZ.y * off, zoom };
+  return { cx: gx, cz: gz, zoom: THREE.MathUtils.clamp(wanted, fit, fit * MAX_FACTOR), shiftPx: drawerW / 2 };
 }
 
-/** Orthographic iso camera + pan/zoom-only controls with focus gliding and world clamps. */
+/** Where the controls target must be so the frame's focus sits in the free area, for the CURRENT azimuth/zoom. */
+function desiredTarget(f: Frame, cam: THREE.Camera, target: THREE.Vector3, zoom: number, out: THREE.Vector2) {
+  if (f.shiftPx === 0) return out.set(f.cx, f.cz);
+  // Horizontal direction target → camera; screen-right is that direction rotated by -90° about y.
+  const dx = cam.position.x - target.x;
+  const dz = cam.position.z - target.z;
+  const len = Math.hypot(dx, dz) || 1;
+  const off = f.shiftPx / zoom;
+  return out.set(f.cx + (dz / len) * off, f.cz + (-dx / len) * off);
+}
+
+const _goal = new THREE.Vector2();
+
+/** Orthographic iso camera + orbit (azimuth), tightly tilt-clamped, with auto-rotate, focus gliding and pan clamps. */
 export function CameraRig() {
   const reduced = useReducedMotion();
   const reducedRef = useRef(reduced);
   reducedRef.current = reduced;
 
   const camRef = useRef<THREE.OrthographicCamera>(null);
-  const controlsRef = useRef<ComponentRef<typeof MapControls>>(null);
+  const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const defaultCamera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const selectedId = useWorldStore((s) => s.selectedId);
 
-  const goal = useRef<View | null>(null);
-  const prev = useRef<{ sel: string | null } | null>(null);
+  const frame = useRef<Frame>({ cx: worldBox.cx, cz: worldBox.cz, zoom: 1, shiftPx: 0 });
+  const gliding = useRef(false);
+  const placedFor = useRef<unknown>(null); // controls instance the initial placement was applied to
+  const prevSel = useRef<string | null | undefined>(undefined);
+  const prevFit = useRef(0);
+  const ramp = useRef(0); // 0..1 auto-rotate ramp
 
   const fit = useMemo(() => computeFit(size.width, size.height), [size.width, size.height]);
 
@@ -99,78 +114,146 @@ export function CameraRig() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const onStart = useCallback(() => {
+    interaction.active = true;
+  }, []);
+  const onEnd = useCallback(() => {
+    interaction.active = false;
+    interaction.lastEnd = performance.now();
+  }, []);
+
+  /** Move target AND camera by the same delta (keeps the view direction). */
+  const moveTo = (cam: THREE.Camera, t: THREE.Vector3, x: number, z: number) => {
+    cam.position.x += x - t.x;
+    cam.position.z += z - t.z;
+    t.x = x;
+    t.z = z;
+  };
+
+  // Layout: limits, initial placement and window resizes.
   useLayoutEffect(() => {
     const cam = camRef.current;
     const controls = controlsRef.current;
     // Wait until our camera is R3F's default and the controls are bound to it.
-    if (!cam || !controls || defaultCamera !== cam || size.width === 0) return;
+    if (!cam || !controls || defaultCamera !== cam || controls.object !== cam || size.width === 0) return;
 
     controls.minZoom = fit * MIN_FACTOR;
     controls.maxZoom = fit * MAX_FACTOR;
 
-    const view = viewFor(selectedId, size.width, size.height, fit);
-    const selectionChanged = prev.current !== null && prev.current.sel !== selectedId;
-    prev.current = { sel: selectedId };
+    const sel = useWorldStore.getState().selectedId;
+    frame.current = frameFor(sel, size.width, size.height, fit);
 
-    if (selectionChanged && !reducedRef.current) {
-      goal.current = view;
-      controls.enabled = false; // no user panning while gliding
+    if (placedFor.current !== controls) {
+      placedFor.current = controls;
+      controls.target.set(worldBox.cx, TARGET_Y, worldBox.cz);
+      cam.position.set(worldBox.cx + OFFSET.x, TARGET_Y + OFFSET.y, worldBox.cz + OFFSET.z);
+      cam.zoom = frame.current.zoom;
+    } else if (sel) {
+      cam.zoom = frame.current.zoom;
     } else {
-      goal.current = null;
-      controls.enabled = true;
-      controls.target.set(view.x, TARGET_Y, view.z);
-      cam.position.set(view.x + OFFSET.x, TARGET_Y + OFFSET.y, view.z + OFFSET.z);
-      cam.zoom = view.zoom;
-      cam.updateProjectionMatrix();
-      cam.lookAt(controls.target);
-      controls.update();
+      // Keep the user's zoom ratio across a resize instead of resetting the view.
+      cam.zoom = THREE.MathUtils.clamp(cam.zoom * (fit / (prevFit.current || fit)), controls.minZoom, controls.maxZoom);
     }
-  }, [selectedId, size.width, size.height, fit, defaultCamera]);
+    prevFit.current = fit;
+    cam.updateProjectionMatrix();
+    const g = desiredTarget(frame.current, cam, controls.target, cam.zoom, _goal);
+    if (sel) moveTo(cam, controls.target, g.x, g.y);
+    cam.lookAt(controls.target);
+    controls.update();
+  }, [size.width, size.height, fit, defaultCamera]);
+
+  // Layout: selection changes → glide (or snap under reduced motion).
+  useLayoutEffect(() => {
+    const cam = camRef.current;
+    const controls = controlsRef.current;
+    if (!cam || !controls || defaultCamera !== cam || controls.object !== cam || size.width === 0) return;
+
+    const previous = prevSel.current;
+    prevSel.current = selectedId;
+    frame.current = frameFor(selectedId, size.width, size.height, fit);
+    controls.enablePan = selectedId === null; // while a chunk is framed, panning would fight the tracking
+
+    if (previous === undefined) return; // initial placement is handled above
+    if (previous === selectedId) return;
+
+    if (reducedRef.current) {
+      gliding.current = false;
+      controls.enabled = true;
+      cam.zoom = frame.current.zoom;
+      cam.updateProjectionMatrix();
+      const g = desiredTarget(frame.current, cam, controls.target, cam.zoom, _goal);
+      moveTo(cam, controls.target, g.x, g.y);
+    } else {
+      gliding.current = true;
+      controls.enabled = false; // no user input while gliding
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, defaultCamera]);
 
   useFrame((_, rawDt) => {
     const cam = camRef.current;
     const controls = controlsRef.current;
-    if (!cam || !controls || defaultCamera !== cam) return;
-    const dt = Math.min(rawDt, 0.1);
+    if (!cam || !controls || defaultCamera !== cam || controls.object !== cam) return;
+    const dt = Math.min(rawDt, MAX_DT);
     const t = controls.target;
+    const f = frame.current;
+    const store = useWorldStore.getState();
 
-    const g = goal.current;
-    if (g) {
-      const nx = THREE.MathUtils.damp(t.x, g.x, GLIDE_LAMBDA, dt);
-      const nz = THREE.MathUtils.damp(t.z, g.z, GLIDE_LAMBDA, dt);
-      cam.position.x += nx - t.x;
-      cam.position.z += nz - t.z;
-      t.x = nx;
-      t.z = nz;
-      cam.zoom = THREE.MathUtils.damp(cam.zoom, g.zoom, GLIDE_LAMBDA, dt);
-      cam.updateProjectionMatrix();
-      const done =
-        Math.abs(t.x - g.x) < 0.004 && Math.abs(t.z - g.z) < 0.004 && Math.abs(cam.zoom - g.zoom) < g.zoom * 0.002;
-      if (done) {
-        cam.position.x += g.x - t.x;
-        cam.position.z += g.z - t.z;
-        t.x = g.x;
-        t.z = g.z;
-        cam.zoom = g.zoom;
-        cam.updateProjectionMatrix();
-        goal.current = null;
-        controls.enabled = true;
-      }
-      return;
+    if (interaction.active && store.hoveredId !== null) {
+      // A drag began over a chunk: drop its hover state (wheel zoom ends within the same event, so it never gets here).
+      store.hover(null);
+      document.body.style.cursor = '';
     }
 
-    // Keep the target inside the world box (+ margin) and at a fixed height; move the camera by the same delta.
-    const m = 3 + 320 / cam.zoom;
-    const cx = THREE.MathUtils.clamp(t.x, worldBox.minX - m, worldBox.maxX + m);
-    const cz = THREE.MathUtils.clamp(t.z, worldBox.minZ - m, worldBox.maxZ + m);
-    const dx = cx - t.x;
-    const dy = TARGET_Y - t.y;
-    const dz = cz - t.z;
-    if (dx !== 0 || dy !== 0 || dz !== 0) {
+    if (gliding.current) {
+      cam.zoom = THREE.MathUtils.damp(cam.zoom, f.zoom, GLIDE_LAMBDA, dt);
+      cam.updateProjectionMatrix();
+      // The goal depends on the live zoom (shift in px → world units), so it is recomputed every frame.
+      const g = desiredTarget(f, cam, t, cam.zoom, _goal);
+      moveTo(cam, t, THREE.MathUtils.damp(t.x, g.x, GLIDE_LAMBDA, dt), THREE.MathUtils.damp(t.z, g.y, GLIDE_LAMBDA, dt));
+      if (Math.abs(t.x - g.x) < 0.004 && Math.abs(t.z - g.y) < 0.004 && Math.abs(cam.zoom - f.zoom) < f.zoom * 0.002) {
+        cam.zoom = f.zoom;
+        cam.updateProjectionMatrix();
+        desiredTarget(f, cam, t, cam.zoom, _goal);
+        moveTo(cam, t, _goal.x, _goal.y);
+        gliding.current = false;
+        controls.enabled = true;
+      }
+    } else if (store.selectedId !== null) {
+      // Selected chunk: keep it framed in the free area while the user orbits / zooms (rotation pivots on the chunk).
+      const g = desiredTarget(f, cam, t, cam.zoom, _goal);
+      moveTo(cam, t, g.x, g.y);
+    } else {
+      // Free view: keep the target inside the world box (+ a small margin) at a fixed height.
+      const m = 1.5 + 60 / cam.zoom;
+      const cx = THREE.MathUtils.clamp(t.x, worldBox.minX - m, worldBox.maxX + m);
+      const cz = THREE.MathUtils.clamp(t.z, worldBox.minZ - m, worldBox.maxZ + m);
+      cam.position.x += cx - t.x;
+      cam.position.z += cz - t.z;
+      cam.position.y += TARGET_Y - t.y;
       t.set(cx, TARGET_Y, cz);
-      cam.position.x += dx;
-      cam.position.y += dy;
-      cam.position.z += dz;
+    }
+
+    // ── Auto-rotate: ramp smoothly to / from a standstill ────────────────────────────────────────────
+    const paused =
+      reducedRef.current ||
+      gliding.current ||
+      interaction.active ||
+      performance.now() - interaction.lastEnd < AUTO_RESUME_MS ||
+      store.hoveredId !== null ||
+      store.selectedId !== null ||
+      store.listView !== null ||
+      document.hidden;
+    if (reducedRef.current) {
+      ramp.current = 0;
+      controls.autoRotate = false;
+    } else {
+      const goal = paused ? 0 : 1;
+      const step = dt / AUTO_RAMP_S;
+      ramp.current += THREE.MathUtils.clamp(goal - ramp.current, -step, step);
+      controls.autoRotate = true;
+      // OrbitControls advances a fixed angle per update(); scale by dt so the speed is frame-rate independent.
+      controls.autoRotateSpeed = AUTO_ROTATE_SPEED * smoothstep01(ramp.current) * dt * 60;
     }
   });
 
@@ -184,16 +267,18 @@ export function CameraRig() {
         near={0.1}
         far={400}
       />
-      <MapControls
+      <OrbitControls
         ref={controlsRef}
         makeDefault
-        enableRotate={false}
         enableDamping
-        dampingFactor={0.12}
-        screenSpacePanning={false}
+        dampingFactor={0.08}
+        rotateSpeed={0.5}
         zoomSpeed={0.8}
-        mouseButtons={{ LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN }}
-        touches={{ ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_PAN }}
+        screenSpacePanning={false}
+        minPolarAngle={POLAR_MIN}
+        maxPolarAngle={POLAR_MAX}
+        onStart={onStart}
+        onEnd={onEnd}
       />
     </>
   );

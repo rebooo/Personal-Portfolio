@@ -3,29 +3,36 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { VOXEL, chunks, gridToWorld, worldBox } from '../../data/loadChunks';
 import { nightFactor } from '../../state/useWorldStore';
-import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { motionScale, sceneDt, sceneTime } from './motion';
 import { generateChunk } from './biomes';
 import { mulberry32 } from './voxel';
 
 const DEBRIS_COLORS = [0x3a2d26, 0x5a463b, 0x2a2420, 0x6b4a2f, 0x4a3a30];
 const DEBRIS_COUNT = 30;
-const EMBER_COUNT = 10;
+/** Sparse: the rising embers (LavaEmbers) carry most of the lava life; these are only the slow drips. */
+const EMBER_COUNT = 6;
+const BOB_AMP = 0.18;
 
 interface Bit {
   x: number;
   y: number;
   z: number;
   size: number;
+  /** Bob angular speed (rad/s) – independent per bit. */
   speed: number;
   phase: number;
-  spin: number;
+  /** Fixed random tumble axis (unit) and angular speed (rad/s, signed). */
+  axis: THREE.Vector3;
+  tumble: number;
+  angle0: number;
 }
 
-/** ~30 tiny cubes bobbing slowly below the island. */
+/** ~30 tiny cubes bobbing and slowly tumbling below the island. */
 function FloatingDebris() {
-  const reduced = useReducedMotion();
   const ref = useRef<THREE.InstancedMesh>(null);
+  // Reused for every instance of every frame – no per-frame allocations.
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const lastScale = useRef(-1);
 
   const bits = useMemo<Bit[]>(() => {
     const rng = mulberry32(99);
@@ -34,22 +41,25 @@ function FloatingDebris() {
       y: -3.5 - rng() * 6.5,
       z: worldBox.minZ - 2 + rng() * (worldBox.depth + 4),
       size: (0.1 + rng() * 0.2) * VOXEL * 2,
-      speed: 0.3 + rng() * 0.5,
+      speed: 0.35 + rng() * 0.55,
       phase: rng() * Math.PI * 2,
-      spin: (rng() - 0.5) * 0.5,
+      axis: new THREE.Vector3(rng() - 0.5, rng() - 0.5, rng() - 0.5).normalize(),
+      tumble: (0.1 + rng() * 0.25) * (rng() < 0.5 ? -1 : 1),
+      angle0: rng() * Math.PI * 2,
     }));
   }, []);
 
-  const write = (t: number) => {
+  const write = (t: number, ms: number) => {
     const mesh = ref.current;
     if (!mesh) return;
-    bits.forEach((b, i) => {
-      dummy.position.set(b.x, b.y + Math.sin(t * b.speed + b.phase) * 0.18, b.z);
-      dummy.rotation.set(b.phase, t * b.spin + b.phase, 0);
+    for (let i = 0; i < bits.length; i++) {
+      const b = bits[i];
+      dummy.position.set(b.x, b.y + Math.sin(t * b.speed + b.phase) * BOB_AMP * ms, b.z);
+      dummy.quaternion.setFromAxisAngle(b.axis, b.angle0 + t * b.tumble);
       dummy.scale.setScalar(b.size);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
-    });
+    }
     mesh.instanceMatrix.needsUpdate = true;
   };
 
@@ -59,12 +69,17 @@ function FloatingDebris() {
     const color = new THREE.Color();
     bits.forEach((_, i) => mesh.setColorAt(i, color.setHex(DEBRIS_COLORS[i % DEBRIS_COLORS.length])));
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-    write(0);
+    write(sceneTime.current, motionScale.current);
+    lastScale.current = motionScale.current;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bits]);
 
-  useFrame(({ clock }) => {
-    if (!reduced) write(clock.elapsedTime);
+  useFrame(() => {
+    const ms = motionScale.current;
+    // Settled at rest (reduced motion): nothing to update.
+    if (ms === 0 && lastScale.current === 0) return;
+    lastScale.current = ms;
+    write(sceneTime.current, ms);
   });
 
   return (
@@ -85,9 +100,19 @@ interface Ember {
   dz: number;
 }
 
-/** A few glowing cubes that slowly fall from lava tips and respawn. */
+function spawnEmber(e: Ember, n: number, randomAge: boolean) {
+  const r = Math.random;
+  e.life = 3 + r() * 3;
+  e.tip = Math.floor(r() * n);
+  e.age = randomAge ? r() * e.life : 0;
+  e.size = VOXEL * (0.16 + r() * 0.12);
+  e.fall = 0.35 + r() * 0.35;
+  e.dx = (r() - 0.5) * 0.15;
+  e.dz = (r() - 0.5) * 0.15;
+}
+
+/** A few glowing cubes that slowly drip from lava tips under the island and respawn. */
 function Embers() {
-  const reduced = useReducedMotion();
   const ref = useRef<THREE.InstancedMesh>(null);
   const mat = useRef<THREE.MeshBasicMaterial>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -101,28 +126,21 @@ function Embers() {
     [],
   );
 
-  const embers = useMemo<Ember[]>(() => {
-    const rng = Math.random;
-    return Array.from({ length: tips.length ? EMBER_COUNT : 0 }, () => spawn(rng, tips.length, true));
-  }, [tips]);
-
-  function spawn(rng: () => number, n: number, randomAge: boolean): Ember {
-    const life = 3 + rng() * 3;
-    return {
-      tip: Math.floor(rng() * n),
-      age: randomAge ? rng() * life : 0,
-      life,
-      size: VOXEL * (0.16 + rng() * 0.12),
-      fall: 0.4 + rng() * 0.4,
-      dx: (rng() - 0.5) * 0.15,
-      dz: (rng() - 0.5) * 0.15,
-    };
-  }
+  const embers = useMemo<Ember[]>(
+    () =>
+      Array.from({ length: tips.length ? EMBER_COUNT : 0 }, () => {
+        const e = {} as Ember;
+        spawnEmber(e, tips.length, true);
+        return e;
+      }),
+    [tips],
+  );
 
   const write = () => {
     const mesh = ref.current;
     if (!mesh) return;
-    embers.forEach((e, i) => {
+    for (let i = 0; i < embers.length; i++) {
+      const e = embers[i];
       const [x, y, z] = tips[e.tip];
       const t = e.age / e.life;
       dummy.position.set(x + e.dx * e.age, y - 0.15 - e.fall * e.age, z + e.dz * e.age);
@@ -130,7 +148,7 @@ function Embers() {
       dummy.rotation.set(e.age, e.age * 0.7, 0);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
-    });
+    }
     mesh.instanceMatrix.needsUpdate = true;
   };
 
@@ -144,13 +162,13 @@ function Embers() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [embers]);
 
-  useFrame((_, dt) => {
+  useFrame(() => {
     mat.current?.color.setScalar(0.95 + 0.5 * nightFactor.current);
-    if (reduced || embers.length === 0) return;
-    for (let i = 0; i < embers.length; i++) {
-      const e = embers[i];
-      e.age += Math.min(dt, 0.1);
-      if (e.age >= e.life) embers[i] = spawn(Math.random, tips.length, false);
+    const step = sceneDt.current * motionScale.current;
+    if (step === 0 || embers.length === 0) return;
+    for (const e of embers) {
+      e.age += step;
+      if (e.age >= e.life) spawnEmber(e, tips.length, false);
     }
     write();
   });

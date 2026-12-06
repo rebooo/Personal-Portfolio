@@ -1,0 +1,49 @@
+import { useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { getReducedMotion, useReducedMotion } from '../../hooks/useReducedMotion';
+
+/**
+ * Central idle-motion state, shared by every animated scene element (module-level so nothing re-renders).
+ *
+ *  - `motionScale.current`: 1 normally, eases to 0 under `prefers-reduced-motion` (and back).
+ *    Idle animations multiply their AMPLITUDE by it, so they settle into a clean rest pose.
+ *  - `sceneTime.current`: idle clock in seconds, advanced by `dt * motionScale` – it slows down and
+ *    freezes together with the motion, and never jumps (dt is clamped) after a hidden tab returns.
+ *  - `sceneDt.current`: the clamped (unscaled) frame delta of the current frame.
+ */
+export const motionScale = { current: getReducedMotion() ? 0 : 1 };
+export const sceneTime = { current: 0 };
+export const sceneDt = { current: 0.016 };
+
+/** Longest frame delta we ever simulate (tab switches / long GC pauses). */
+export const MAX_DT = 0.1;
+
+/**
+ * Pointer interaction state of the camera controls (written by CameraRig, read by tiles & auto-rotate).
+ * `lastEnd` is a `performance.now()` timestamp.
+ */
+export const interaction = { active: false, lastEnd: -Infinity };
+
+/** Drives the three module-level clocks above. Mount once, inside the Canvas. */
+export function useMotionDriver() {
+  const reduced = useReducedMotion();
+  const reducedRef = useRef(reduced);
+  reducedRef.current = reduced;
+
+  // Priority -100: runs before every other subscriber, so all of them see this frame's values.
+  useFrame((_, rawDt) => {
+    const dt = Math.min(rawDt, MAX_DT);
+    sceneDt.current = dt;
+    const goal = reducedRef.current ? 0 : 1;
+    let s = THREE.MathUtils.damp(motionScale.current, goal, 5, dt); // ≈ 0.6 s to settle
+    if (Math.abs(goal - s) < 0.002) s = goal;
+    motionScale.current = s;
+    sceneTime.current += dt * s;
+  }, -100);
+}
+
+export const smoothstep01 = (t: number) => {
+  const x = t < 0 ? 0 : t > 1 ? 1 : t;
+  return x * x * (3 - 2 * x);
+};

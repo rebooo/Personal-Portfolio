@@ -6,8 +6,18 @@ import { useWorldStore } from '../../state/useWorldStore';
 import { CameraRig } from './CameraRig';
 import { ChunkTile } from './ChunkTile';
 import { Clouds } from './Clouds';
+import { AmbientMotes } from './AmbientMotes';
 import { Debris } from './Debris';
+import { DevProbe } from './DevProbe';
 import { Lighting } from './Lighting';
+import { useMotionDriver } from './motion';
+import { Sky } from './Sky';
+
+/** Mounted inside the Canvas: drives the shared idle-motion clocks. */
+function MotionDriver() {
+  useMotionDriver();
+  return null;
+}
 
 export default function WorldCanvas() {
   const select = useWorldStore((s) => s.select);
@@ -25,18 +35,22 @@ export default function WorldCanvas() {
     <Canvas
       // 'percentage' = PCFShadowMap (PCFSoftShadowMap was removed in recent three.js)
       shadows="percentage"
-      dpr={[1, 2]}
+      dpr={[1, 1.75]}
       gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping }}
       onCreated={() => requestAnimationFrame(() => setSceneReady(true))}
       onPointerMissed={() => select(null)}
       aria-label="Interactive 3D map of portfolio chunks"
     >
+      {import.meta.env.DEV && <DevProbe />}
+      <MotionDriver />
       <Lighting />
+      <Sky />
       <CameraRig />
       {chunks.map((c) => (
         <ChunkTile key={c.id} chunk={c} index={order.get(c.id) ?? 0} />
       ))}
       <Clouds />
+      <AmbientMotes />
       <Debris />
     </Canvas>
   );

@@ -16,7 +16,6 @@ const DAY = {
   sky: C('#cfe8ff'),
   ground: C('#5a4a3a'),
   hemiI: 0.55,
-  bg: C('#2f5f66'),
 };
 const NIGHT = {
   sun: C('#8fa6ff'),
@@ -26,7 +25,6 @@ const NIGHT = {
   sky: C('#41609e'),
   ground: C('#1d2540'),
   hemiI: 0.7,
-  bg: C('#142236'),
 };
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -59,7 +57,7 @@ export function Lighting() {
     };
   }, [scene, radius]);
 
-  useFrame((state, dt) => {
+  useFrame((_, dt) => {
     const goal = useWorldStore.getState().isNight ? 1 : 0;
     const step = Math.min(dt, 0.1) / TRANSITION_S;
     progress.current = reduced
@@ -81,8 +79,6 @@ export function Lighting() {
       hemi.current.groundColor.copy(DAY.ground).lerp(NIGHT.ground, e);
       hemi.current.intensity = THREE.MathUtils.lerp(DAY.hemiI, NIGHT.hemiI, e);
     }
-    if (!(state.scene.background instanceof THREE.Color)) state.scene.background = new THREE.Color();
-    state.scene.background.copy(DAY.bg).lerp(NIGHT.bg, e);
   });
 
   return (

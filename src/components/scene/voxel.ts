@@ -24,6 +24,8 @@ export interface ChunkData {
   beam?: Vec3;
   /** Bottom of lava-dripping hanging columns (chunk-local) – ember spawn points. */
   lavaTips: Vec3[];
+  /** Tops of lava voxels above the base slab (chunk-local) – rising-ember spawn points. */
+  lavaSurface: Vec3[];
 }
 
 /** FNV-style string hash -> 32-bit seed. */

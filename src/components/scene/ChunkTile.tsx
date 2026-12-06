@@ -11,12 +11,19 @@ import { ErrorBoundary } from '../ErrorBoundary';
 import { BiomeGeometry } from './BiomeGeometry';
 import { GlbChunk } from './GlbChunk';
 import { generateChunk } from './biomes';
+import { interaction, motionScale, sceneTime, smoothstep01 } from './motion';
+import { hashString, mulberry32 } from './voxel';
 
 const RISE_MS = 600;
 const STAGGER_MS = 110;
 const HIT_BOTTOM = -1.6;
 const OUTLINE_DAY = new THREE.Color('#111111');
 const OUTLINE_NIGHT = new THREE.Color('#e6efff');
+/** Floating-island bob: ~6 s period, ±0.12, loosely out of sync between neighbours. */
+const BOB_AMP = 0.12;
+const BOB_OMEGA = (Math.PI * 2) / 6;
+const BOB_BLEND_S = 1.6; // fade the bob in after the load-in rise
+const TILT_AMP = 0.006; // rad
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
 interface Props {
@@ -39,6 +46,18 @@ export function ChunkTile({ chunk, index }: Props) {
 
   const position = useMemo(() => gridToWorld(chunk.grid), [chunk.grid]);
   const topY = useMemo(() => (chunk.model ? 3 : generateChunk(chunk).topY + 0.15), [chunk]);
+  // Per-chunk phase from the grid (neighbours differ by ≤ ~0.4 rad) + a slowly wandering phase modulation
+  // (period 5–7 s, ±0.18 rad) so the relative phase between neighbours stays bounded (≲ 0.9 rad) forever.
+  const bob = useMemo(() => {
+    const rng = mulberry32(hashString(chunk.id) ^ 0x9e3779b9);
+    return {
+      phase: 0.4 * chunk.grid[0] + 0.3 * chunk.grid[1] + (rng() - 0.5) * 0.1,
+      modW: (Math.PI * 2) / (5 + rng() * 2),
+      modPhase: rng() * Math.PI * 2,
+      tiltA: rng() * Math.PI * 2,
+      tiltB: rng() * Math.PI * 2,
+    };
+  }, [chunk.id, chunk.grid]);
   const boxHeight = topY - HIT_BOTTOM;
   const boxCenterY = (topY + HIT_BOTTOM) / 2;
 
@@ -70,16 +89,26 @@ export function ChunkTile({ chunk, index }: Props) {
     const lift = liftRef.current;
     if (!rise || !lift) return;
 
+    let riseY = 0;
+    let blend = 1; // bob blend-in
     if (reduced) {
       rise.visible = true;
-      rise.position.y = 0;
     } else {
       if (startTime.current === null) startTime.current = state.clock.elapsedTime;
       const elapsed = (state.clock.elapsedTime - startTime.current) * 1000 - index * STAGGER_MS;
       rise.visible = elapsed >= 0;
       const p = Math.min(1, Math.max(0, elapsed / RISE_MS));
-      rise.position.y = -0.5 * (1 - easeOutCubic(p));
+      riseY = -0.5 * (1 - easeOutCubic(p));
+      blend = smoothstep01((elapsed - RISE_MS) / (BOB_BLEND_S * 1000));
     }
+
+    // Continuous bob + a barely-there roll/pitch; both vanish with motion scale (reduced motion).
+    const k = blend * motionScale.current;
+    const t = sceneTime.current;
+    const arg = BOB_OMEGA * t + bob.phase + 0.18 * Math.sin(bob.modW * t + bob.modPhase);
+    rise.position.y = riseY + BOB_AMP * k * Math.sin(arg);
+    rise.rotation.x = TILT_AMP * k * Math.sin(arg * 0.8 + bob.tiltA);
+    rise.rotation.z = TILT_AMP * k * Math.sin(arg * 0.7 + bob.tiltB);
 
     const target = active ? 0.15 : 0;
     liftY.current = reduced ? target : THREE.MathUtils.damp(liftY.current, target, 20, dt);
@@ -100,6 +129,14 @@ export function ChunkTile({ chunk, index }: Props) {
 
   const style = categoryStyle(chunk.category);
 
+  /** No hover flicker while the camera is being dragged (the world sweeps under a still cursor). */
+  const hoverIn = () => {
+    if (interaction.active) return;
+    if (useWorldStore.getState().hoveredId === chunk.id) return;
+    useWorldStore.getState().hover(chunk.id);
+    document.body.style.cursor = 'pointer';
+  };
+
   return (
     <group position={position}>
       <group ref={riseRef}>
@@ -116,8 +153,12 @@ export function ChunkTile({ chunk, index }: Props) {
           position={[0, boxCenterY, 0]}
           onPointerOver={(e) => {
             e.stopPropagation();
-            useWorldStore.getState().hover(chunk.id);
-            document.body.style.cursor = 'pointer';
+            hoverIn();
+          }}
+          onPointerMove={(e) => {
+            // Re-arms hover after a rotate/pan drag ends over this chunk (R3F won't re-fire pointerover).
+            e.stopPropagation();
+            hoverIn();
           }}
           onPointerOut={() => {
             if (useWorldStore.getState().hoveredId === chunk.id) useWorldStore.getState().hover(null);
