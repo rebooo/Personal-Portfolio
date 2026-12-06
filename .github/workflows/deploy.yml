@@ -32,7 +32,7 @@ jobs:
         env:
           # '/' works for a custom domain (public/CNAME) or a user/org site (<user>.github.io).
           # For a project page served at https://<user>.github.io/<repo>/ use '/<repo>/' instead.
-          VITE_BASE: '/Personal-Portfolio/'
+          VITE_BASE: '/'
 
       # Using a custom domain? Set VITE_BASE to '/' and add public/CNAME with your domain.
       # Single-page fallback so unknown paths still load the app.
