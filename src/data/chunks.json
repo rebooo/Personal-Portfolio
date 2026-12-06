@@ -4,6 +4,7 @@
     "grid": [0, 0],
     "biome": "plains",
     "prop": "campfire",
+    "avatar": true,
     "title": "About Me",
     "category": "about",
     "date": "2024-01",

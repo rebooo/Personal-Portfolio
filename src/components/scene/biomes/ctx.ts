@@ -27,6 +27,11 @@ export interface ClaimOpts {
   prefer?: (ci: number, cj: number) => number;
   /** Extra reserved ring (columns) around the rectangle. */
   apron?: number;
+  /**
+   * Ring (columns) around the rectangle that must ALSO be free of structures and landing forecourts – for claims
+   * that build outside their own rectangle (the pond's raised shore), so they never wall off a path or a clearing.
+   */
+  clear?: number;
   /** Flatten the rectangle to this height (voxels); default = the median of the existing heights. */
   h?: number;
   /** Paths may not cross the rectangle (default true). */
@@ -280,6 +285,15 @@ export function createCtx(p: BaseParts): Ctx {
                 }
               }
             }
+            const cl = o.clear ?? 0;
+            for (let j = j0 - cl; j < j0 + d + cl && ok && cl > 0; j++) {
+              for (let i = i0 - cl; i < i0 + w + cl; i++) {
+                if (inside(i, j) && (noBuild.has(cellKey(i, j)) || solid.has(cellKey(i, j)))) {
+                  ok = false;
+                  break;
+                }
+              }
+            }
             if (!ok) continue;
             const score = (o.prefer ? o.prefer(i0 + (w - 1) / 2, j0 + (d - 1) / 2) : 0) + rng() * 0.8;
             if (score > bestScore) {
@@ -319,14 +333,37 @@ export function createCtx(p: BaseParts): Ctx {
       const key = (i: number, j: number) => i + j * N;
       const start = key(from[0], from[1]);
       const goal = key(to[0], to[1]);
+      // The goal usually sits inside a solid claim (the prop clearing): reaching any cell of that clearing counts as
+      // arrival, otherwise its solid neighbours would wall the goal off and no path could ever reach it.
+      const goals = new Set([goal]);
+      if (solid.has(cellKey(to[0], to[1]))) {
+        const stack = [goal];
+        while (stack.length) {
+          const k = stack.pop()!;
+          const i = k % N;
+          const j = (k - i) / N;
+          for (const [a, b] of [[i + 1, j], [i - 1, j], [i, j + 1], [i, j - 1]]) {
+            const q = key(a, b);
+            if (!inside(a, b) || goals.has(q) || !solid.has(cellKey(a, b))) continue;
+            // Only the clearing itself: same height, close to the anchor (never a neighbouring raised shore or wall).
+            if (H[a][b] !== H[to[0]][to[1]] || Math.max(Math.abs(a - to[0]), Math.abs(b - to[1])) > 2) continue;
+            goals.add(q);
+            stack.push(q);
+          }
+        }
+      }
       const dist = new Float32Array(N * N).fill(Infinity);
       const prev = new Int32Array(N * N).fill(-1);
       const heap = new Heap();
       dist[start] = 0;
       heap.push(0, start);
+      let reached = -1;
       while (heap.size) {
         const k = heap.pop();
-        if (k === goal) break;
+        if (goals.has(k)) {
+          reached = k;
+          break;
+        }
         const i = k % N;
         const j = (k - i) / N;
         const dk = dist[k];
@@ -341,7 +378,7 @@ export function createCtx(p: BaseParts): Ctx {
           if (!inside(a, b)) continue;
           const q = key(a, b);
           const ck = cellKey(a, b);
-          if (q !== goal && solid.has(ck)) continue;
+          if (!goals.has(q) && solid.has(ck)) continue;
           let cost = 1 + costNoise[q] * 1.9 + (rim(a, b) < 2 ? 1.6 : 0) + (reserved.has(ck) && !pathSet.has(ck) ? 1.1 : 0) - (pathSet.has(ck) ? 0.7 : 0);
           cost = Math.max(0.3, cost);
           const nd = dk + cost;
@@ -352,9 +389,9 @@ export function createCtx(p: BaseParts): Ctx {
           }
         }
       }
-      if (!Number.isFinite(dist[goal])) return [];
+      if (reached < 0) return [];
       const cells: [number, number][] = [];
-      for (let k = goal; k !== -1; k = prev[k]) cells.push([k % N, Math.floor(k / N)]);
+      for (let k = reached; k !== -1; k = prev[k]) cells.push([k % N, Math.floor(k / N)]);
       cells.reverse();
       // Recess: 1 voxel under the surroundings, but never a step of more than 1 between neighbours along the path.
       const out = cells.filter(([i, j]) => !solid.has(cellKey(i, j)) || (i === from[0] && j === from[1]));

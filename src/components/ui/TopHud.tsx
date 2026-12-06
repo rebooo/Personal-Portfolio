@@ -35,7 +35,7 @@ export function TopHud() {
   return (
     <header className="map-header">
       <div className="map-hud">
-        <h1 className="maker-name"><img src={wordmark} alt="Jimmy He" /><span>Voxel portfolio</span></h1>
+        <h1 className="maker-name"><img src={wordmark} alt="Jimmy He" /><span>Portfolio</span></h1>
         <div className="light-switch"><DayNightToggle /></div>
         <nav aria-label="Sections" className="map-nav">
           <button type="button" onClick={goMap} aria-pressed={listView === null && !personalOpen}>

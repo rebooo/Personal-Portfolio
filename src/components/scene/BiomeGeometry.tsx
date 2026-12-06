@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { Chunk } from '../../types/chunk';
 import { generateChunk } from './biomes';
 import { Features } from './features';
+import { Resident } from './features/Resident';
 import { LavaEmbers } from './LavaEmbers';
 import { boxesGeometry, meshGrid } from './mesher';
 import { DecorMesh, GlowDecorMesh, GlowMesh, SolidMesh, WaterMesh, useDisposeGeometries } from './VoxelMeshes';
@@ -29,6 +30,7 @@ export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
       {vines && <Vines geometry={vines} />}
       <Features features={data.features} seed={chunk.id} />
       {data.lavaSurface.length > 0 && <LavaEmbers sources={data.lavaSurface} seed={chunk.id} />}
+      {chunk.avatar && <Resident data={data} seed={chunk.id} />}
     </group>
   );
 }

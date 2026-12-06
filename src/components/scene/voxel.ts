@@ -111,6 +111,8 @@ export interface ChunkData {
   hull: [number, number][];
   /** Where each landing's deck ends (chunk-local), indexed like the chunk's landings. */
   landings: LandingInfo[];
+  /** Final terrain height (voxels) per column (i + j * COLUMNS). */
+  heights: Uint8Array;
 }
 
 /** Multiply an 0xRRGGBB colour by a brightness factor. */

@@ -154,26 +154,36 @@ export const plains: BiomeSpec = {
       const [nx, nz] = NORMAL[side];
       s.door = { side, cell, out: [cell[0] + nx, cell[1] + nz] };
     }
-    // Sunken pond with a raised shore.
-    const pond = c.claim(3, 3, {
-      name: 'pond',
-      margin: 3,
-      apron: 2,
-      h: SHORE_H - 1,
-      prefer: (ci, cj) => Math.hypot(ci - rc[0], cj - rc[1]) * 0.3 + Math.hypot(ci - ai, cj - aj) * 0.3,
-    });
+    // Sunken pond with a raised shore. The shore rings the pond, so it must stay off the clearing, the cottage and the
+    // landing forecourts (`clear: 1`) or it would wall off a path; on crowded islands a smaller pond is used instead.
+    let pond: Rect | null = null;
+    for (const [w, d] of [[3, 3], [3, 2], [2, 3], [2, 2]] as const) {
+      pond = c.claim(w, d, {
+        name: w === 2 && d === 2 ? 'pond' : undefined,
+        margin: 3,
+        apron: 2,
+        clear: 1,
+        h: SHORE_H - 1,
+        prefer: (ci, cj) => Math.hypot(ci - rc[0], cj - rc[1]) * 0.3 + Math.hypot(ci - ai, cj - aj) * 0.3,
+      });
+      if (pond) break;
+    }
     s.pond = pond;
     if (pond) {
-      const cornerPick = [
-        [pond.i0, pond.j0],
-        [pond.i0 + 2, pond.j0],
-        [pond.i0, pond.j0 + 2],
-        [pond.i0 + 2, pond.j0 + 2],
-      ][Math.floor(c.rng() * 4)] as [number, number];
+      // A 3 × 3 pond gets one dry corner (a little bite of shore) so it does not read as a square.
+      const cornerPick =
+        pond.w === 3 && pond.d === 3
+          ? ([
+              [pond.i0, pond.j0],
+              [pond.i0 + 2, pond.j0],
+              [pond.i0, pond.j0 + 2],
+              [pond.i0 + 2, pond.j0 + 2],
+            ][Math.floor(c.rng() * 4)] as [number, number])
+          : null;
       s.bite = cornerPick;
       for (let i = pond.i0 - 1; i <= pond.i0 + pond.w; i++) {
         for (let j = pond.j0 - 1; j <= pond.j0 + pond.d; j++) {
-          if (!c.inside(i, j) || (inRect(pond, i, j) && !(cornerPick[0] === i && cornerPick[1] === j))) continue;
+          if (!c.inside(i, j) || (inRect(pond, i, j) && !(cornerPick && cornerPick[0] === i && cornerPick[1] === j))) continue;
           c.H[i][j] = SHORE_H;
           c.solid.add(cellKey(i, j));
         }

@@ -17,6 +17,8 @@ export interface Chunk {
   grid: [number, number];
   /** Independently floating island, without bridge landings on its neighbours. */
   detached?: boolean;
+  /** Show the owner's voxel character wandering this island's paths (use on one chunk). */
+  avatar?: boolean;
   biome: Biome;
   prop?: Prop;
   /**

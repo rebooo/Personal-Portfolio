@@ -229,6 +229,7 @@ export function generateChunk(chunk: Chunk): ChunkData {
     bounds,
     hull: convexHull(corners),
     landings: landings.map((l) => ({ link: l.link, ...landingLocal(l.side, l.a) })),
+    heights: Uint8Array.from({ length: N * N }, (_, n) => H[n % N][Math.floor(n / N)]),
   };
   cache.set(cacheKey, data);
   return data;

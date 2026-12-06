@@ -2,6 +2,11 @@
 
 ## 2026-12-06
 
+- Fixed path routing so winding paths reach solid prop clearings again; About Me, The Beacon and Summit regain their landing paths, and About Me its path lanterns.
+- Kept the plains pond shore off clearings, the cottage, and landing forecourts, shrinking the pond on crowded islands.
+- Added a small voxel character of the owner on About Me that warms up at the campfire, strolls to landings and lookouts, looks around and waves.
+- Added the optional `avatar` chunk field and exposed the final terrain heightmap on generated chunk data.
+- Shortened the header subtitle from Voxel portfolio to Portfolio.
 - Sped up cloud drift by about 40% in all three layers.
 - Restored slow ambient cloud drift in all three layers with per-cloud speeds, meander, and invisible wrap-around recycling.
 - Renamed Beyond Work to Side Quests in navigation, chunk title, and docs.
