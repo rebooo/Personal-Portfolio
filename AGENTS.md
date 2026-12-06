@@ -1,0 +1,8 @@
+# Portfolio handoff
+
+Read this at the start of every task. Before finishing, record every change in [UPDATES.md](UPDATES.md) with one short, dated bullet per change. Update this handoff in the same task whenever a major change affects the architecture, workflow, or outstanding work.
+
+- Add a project or milestone by appending one entry to `src/data/chunks.json`. Use a unique, stable ID and an unused integer grid cell. Terrain, bridges, camera bounds, and list views derive from the data.
+- The React/TypeScript app keeps the Three.js world in `src/components/scene/`, the HUD and drawers in `src/components/ui/`, and shared state in `src/state/useWorldStore.ts`. Preserve reduced motion and the Projects fallback for visitors without WebGL.
+- Run `npm run dev` locally and `npm run build` to type-check and produce `dist/`. Pushes to `main` deploy to `reboo.win` through GitHub Pages.
+- Pending owner input: real portfolio copy, links, and `public/resume.pdf`. See [README.md](README.md) for the chunk schema and biome authoring guide.

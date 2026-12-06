@@ -1,0 +1,13 @@
+# Project updates
+
+## 2026-12-06
+
+- Added the agent handoff and change log.
+- `9c060ac` Gave islands irregular footprints, varied elevations, angled bridges, stepping stones, and more biome detail. Added a cloud sea that fades in with zoom and translucent clouds over islands.
+- `06eaeb5` Expanded islands with tapered undersides, rope bridges, richer biomes, layered clouds, birds, and insects. Added face culling and centered the HUD.
+- `1c60319` Configured GitHub Pages to serve reboo.win.
+- `a16106b` Added island bobbing, camera auto-rotation, drifting clouds and debris, beacon light, and animated props with reduced-motion support.
+
+## 2026-12-05
+
+- `5b0c5ed` Created the data-driven voxel portfolio with five biomes, map navigation, detail drawers, list views, day/night lighting, milestone toast, and GitHub Pages deployment.
