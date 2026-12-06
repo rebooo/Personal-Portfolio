@@ -2,6 +2,8 @@
 
 ## 2026-12-06
 
+- Sped up cloud drift by about 40% in all three layers.
+- Restored slow ambient cloud drift in all three layers with per-cloud speeds, meander, and invisible wrap-around recycling.
 - Renamed Beyond Work to Side Quests in navigation, chunk title, and docs.
 - Updated Side Quests Valorant record titles to PlayVS National Champion and 2x IHSEA Valorant State Champion.
 - Set no-cache meta on `index.html` so reboo.win picks up new hashed bundles after deploys instead of a stale shell.

@@ -3,12 +3,24 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { nightFactor, useWorldStore } from '../../state/useWorldStore';
 import { MIN_FACTOR, cameraFit } from './CameraRig';
-import { smoothstep01 } from './motion';
+import { motionScale, sceneDt, sceneTime, smoothstep01 } from './motion';
 import { skyLayers } from './skyLayers';
 import { mulberry32, type Rng } from './voxel';
 
-// Keep the original seeded layout in its diagonal coordinate system.
+/**
+ * Ambient cloud stream: three bands of voxel clouds drift along one wind axis (the `u` diagonal of the seeded layout).
+ * Each cloud moves at its own slow speed (outer bands slower or faster than the near band for parallax), meanders a
+ * little across the wind, and fades out over the last stretch of its band's travel. At the downwind end – fully
+ * transparent and outside the archipelago – it wraps to the upwind end with a fresh cross-wind offset, altitude and
+ * speed, so the stream never visibly pops or repeats in lockstep. Instances are reused; only matrices and fades are
+ * rewritten each frame. Drift advances with `sceneDt × motionScale`, so it is frame-rate independent and settles to
+ * a stop under reduced motion.
+ */
+
+// Wind runs along +u of the diagonal layout: x = cx + (u + v)·D, z = cz + (v − u)·D.
 const DIAGONAL = Math.SQRT1_2;
+const _pos = new THREE.Vector3();
+const _mat = new THREE.Matrix4();
 const SUN = new THREE.Vector3(-12, 28, 16).normalize();
 const VARIANTS = 4;
 /** Opacity of the outer bands at the fit zoom (fraction of their full opacity). */
@@ -28,8 +40,14 @@ interface BandCfg {
   scale: [number, number];
   /** Vertical scale range. */
   thick: [number, number];
-  /** Half extent (world units) of the seeded placement area. */
+  /** Half extent (world units) of the seeded placement area across the wind. */
   half: number;
+  /** Half length (world units) of the travel along the wind; clouds wrap at ±travel while fully faded. */
+  travel: number;
+  /** Drift speed range (world units / s). */
+  speed: [number, number];
+  /** Cross-wind meander amplitude (world units). */
+  sway: number;
   opacity: number;
   /** Extra transparency when a chunk is focused. */
   veil: number;
@@ -59,6 +77,9 @@ function bands(): BandCfg[] {
       scale: [3.2, 5.0],
       thick: [0.9, 1.5],
       half: R * 3.75,
+      travel: R * 3.75,
+      speed: [0.13, 0.22],
+      sway: 1.4,
       opacity: 0.78,
       veil: 1,
       day: new THREE.Color('#eef4fb'),
@@ -75,11 +96,15 @@ function bands(): BandCfg[] {
     },
     {
       name: 'near',
-      count: 12,
+      count: 20,
       y: s.near,
       scale: [0.8, 1.25],
       thick: [0.9, 1.1],
       half: R * 1.35 + 4,
+      // Longer than the cross-wind spread so near clouds enter and leave beyond the framed archipelago.
+      travel: R * 2.3 + 7,
+      speed: [0.24, 0.38],
+      sway: 0.45,
       opacity: 0.82,
       veil: 0.1,
       day: new THREE.Color('#ffffff'),
@@ -101,6 +126,9 @@ function bands(): BandCfg[] {
       scale: [2.6, 4.2],
       thick: [0.8, 1.3],
       half: R * 3.75,
+      travel: R * 3.75,
+      speed: [0.33, 0.48],
+      sway: 1.1,
       opacity: 0.64,
       veil: 1,
       day: new THREE.Color('#f4f8fd'),
@@ -255,41 +283,107 @@ function cloudMaterial(cfg: BandCfg): THREE.ShaderMaterial {
   });
 }
 
+interface Cloud {
+  rng: Rng;
+  variant: number;
+  /** Slot inside that variant's InstancedMesh. */
+  slot: number;
+  /** Position along the wind (−travel … +travel), across it, altitude. */
+  u: number;
+  v: number;
+  y: number;
+  speed: number;
+  quat: THREE.Quaternion;
+  scale: THREE.Vector3;
+  /** Meander phase and angular frequency (rad / s). */
+  phase: number;
+  omega: number;
+  /** Current world position (written each frame, read by the occlusion fade). */
+  x: number;
+  z: number;
+  /** Density threshold: thins out the near band when zoomed far in. */
+  th: number;
+}
+
+/** Blue aerial tint: stronger for clouds far off to the side (and in the low sea). */
+const tintFor = (rng: Rng, v: number, cfg: BandCfg) =>
+  rng() * (0.55 + 0.45 * Math.min(1, Math.abs(v) / cfg.half + (cfg.name === 'low' ? 0.5 : 0)));
+
 function makeBand(cfg: BandCfg) {
   const shapeRng = mulberry32(cfg.seed);
   const geos = Array.from({ length: VARIANTS }, () => cloudShape(shapeRng, cfg));
-  const sky = skyLayers();
   const counts = Array<number>(VARIANTS).fill(0);
   const capacity = Math.ceil(cfg.count / VARIANTS) + 2;
-  const clouds = Array.from({ length: cfg.count }, (_, n) => {
+  const tintOf: number[] = [];
+  const clouds: Cloud[] = Array.from({ length: cfg.count }, (_, n) => {
     const rng = mulberry32(cfg.seed * 131 + n * 7919);
     let variant = Math.floor(rng() * VARIANTS);
     while (counts[variant] === capacity) variant = (variant + 1) % VARIANTS;
     const slot = counts[variant]++;
-    const t = (n + 0.5) / cfg.count;
-    const u = (t * 2 - 1) * cfg.half;
     const v = (rng() * 2 - 1) * cfg.half;
     const y = THREE.MathUtils.lerp(...cfg.y, rng());
-    rng(); // Skip the former speed sample to preserve the authored scale, yaw and tint.
+    const speed = THREE.MathUtils.lerp(...cfg.speed, rng());
     const scale = THREE.MathUtils.lerp(...cfg.scale, rng());
     const stretch = 0.8 + rng() * 0.5;
     const height = THREE.MathUtils.lerp(...cfg.thick, rng());
     const yaw = Math.floor(rng() * 2) * Math.PI / 2;
-    const x = sky.cx + (u + v) * DIAGONAL;
-    const z = sky.cz + (v - u) * DIAGONAL;
-    const matrix = new THREE.Matrix4().makeRotationY(yaw)
-      .scale(new THREE.Vector3(scale * stretch, height, scale / stretch)).setPosition(x, y, z);
-    const tint = rng() * (0.55 + 0.45 * Math.min(1, Math.abs(v) / cfg.half + (cfg.name === 'low' ? 0.5 : 0)));
-    return { variant, slot, matrix, x, y, z, tint, th: rng() * 0.6, edge: smoothstep01(Math.min(t, 1 - t) / cfg.fade) };
+    tintOf.push(tintFor(rng, v, cfg));
+    const th = rng() * 0.6;
+    // Evenly staggered along the wind with a little jitter, so spacing is natural but never clumped at start.
+    const t = (n + 0.25 + rng() * 0.5) / cfg.count;
+    return {
+      rng,
+      variant,
+      slot,
+      u: (t * 2 - 1) * cfg.travel,
+      v,
+      y,
+      speed,
+      quat: new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, yaw),
+      scale: new THREE.Vector3(scale * stretch, height, scale / stretch),
+      phase: rng() * Math.PI * 2,
+      omega: 0.025 + rng() * 0.035,
+      x: 0,
+      z: 0,
+      th,
+    };
   });
   const fades = counts.map(count => new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
-  const tints = counts.map(count => new Float32Array(count));
-  for (const c of clouds) tints[c.variant][c.slot] = c.tint;
+  const tints = counts.map(count => new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
+  clouds.forEach((c, n) => { tints[c.variant].array[c.slot] = tintOf[n]; });
   geos.forEach((g, i) => {
     g.setAttribute('aFade', fades[i]);
-    g.setAttribute('aTint', new THREE.InstancedBufferAttribute(tints[i], 1));
+    g.setAttribute('aTint', tints[i]);
   });
-  return { cfg, clouds, counts, geos, fades, material: cloudMaterial(cfg) };
+  return { cfg, clouds, counts, geos, fades, tints, material: cloudMaterial(cfg) };
+}
+
+type Band = ReturnType<typeof makeBand>;
+
+/** Re-enter a cloud at the upwind end with fresh cross-wind offset, altitude, speed and tint (it is fully faded). */
+function recycle(c: Cloud, band: Band) {
+  const { cfg } = band;
+  const r = c.rng;
+  c.u -= 2 * cfg.travel;
+  c.v = (r() * 2 - 1) * cfg.half;
+  c.y = THREE.MathUtils.lerp(...cfg.y, r());
+  c.speed = THREE.MathUtils.lerp(...cfg.speed, r());
+  band.tints[c.variant].array[c.slot] = tintFor(r, c.v, cfg);
+  band.tints[c.variant].needsUpdate = true;
+}
+
+/** Advance a band's drift and write every instance matrix (cheap: a few dozen clouds). */
+function drift(band: Band, row: (THREE.InstancedMesh | null)[], cx: number, cz: number, step: number, time: number) {
+  const { cfg } = band;
+  for (const c of band.clouds) {
+    c.u += c.speed * step;
+    if (c.u > cfg.travel) recycle(c, band);
+    const v = c.v + Math.sin(time * c.omega + c.phase) * cfg.sway;
+    c.x = cx + (c.u + v) * DIAGONAL;
+    c.z = cz + (v - c.u) * DIAGONAL;
+    row[c.variant]?.setMatrixAt(c.slot, _mat.compose(_pos.set(c.x, c.y, c.z), c.quat, c.scale));
+  }
+  for (const mesh of row) if (mesh) mesh.instanceMatrix.needsUpdate = true;
 }
 
 export function Clouds() {
@@ -309,11 +403,8 @@ export function Clouds() {
   );
 
   useLayoutEffect(() => {
-    all.forEach((band, bi) => {
-      for (const c of band.clouds) meshes.current[bi][c.variant]?.setMatrixAt(c.slot, c.matrix);
-      meshes.current[bi].forEach(mesh => { if (mesh) mesh.instanceMatrix.needsUpdate = true; });
-    });
-  }, [all]);
+    all.forEach((band, bi) => drift(band, meshes.current[bi] ?? [], sky.cx, sky.cz, 0, sceneTime.current));
+  }, [all, sky]);
 
   useFrame((state, rawDt) => {
     const focused = useWorldStore.getState().selectedId !== null;
@@ -321,11 +412,15 @@ export function Clouds() {
     const zoomRatio = (state.camera as THREE.OrthographicCamera).zoom / Math.max(1e-3, cameraFit.current);
     const dir = state.camera.getWorldDirection(_viewDir).negate();
     const n = nightFactor.current;
+    // Frame-rate independent drift that eases to a halt under reduced motion.
+    const step = sceneDt.current * motionScale.current;
+    const time = sceneTime.current;
     for (let bi = 0; bi < all.length; bi++) {
       const band = all[bi];
       const cfg = band.cfg;
       const row = meshes.current[bi];
       if (!row) continue;
+      drift(band, row, sky.cx, sky.cz, step, time);
       band.material.uniforms.uNightF.value = n;
       // Zoom-driven strength: outer bands fade in as the camera zooms out; the near band thins when zoomed far in.
       let k = 1;
@@ -341,8 +436,11 @@ export function Clouds() {
       const cz = sky.cz;
       for (const mesh of row) if (mesh) mesh.visible = k * cfg.opacity > 0.003;
       if (k * cfg.opacity <= 0.003) continue;
+      const span = 2 * cfg.travel;
       for (const c of band.clouds) {
-        let f = c.edge * k;
+        // Fade in over the first and out over the last stretch of the travel: wraps happen at zero opacity.
+        const t = (c.u + cfg.travel) / span;
+        let f = smoothstep01(Math.min(t, 1 - t) / cfg.fade) * k;
         if (cfg.name === 'near') f *= smoothstep01((density - c.th) / 0.2 + 0.5);
         if (cfg.name !== 'low' && dir.y > 0.05) {
           // Trace the cloud back along the view ray to the island plane; thin it out while it covers the archipelago.
