@@ -2,6 +2,7 @@
 
 ## 2026-12-06
 
+- Set no-cache meta on `index.html` so reboo.win picks up new hashed bundles after deploys instead of a stale shell.
 - Added an original voxel wordmark, compact navigation, and solid map panels with locally hosted Bungee, Space Grotesk, and DM Sans.
 - Added the detached Beyond Work arcade island and a data-driven Valorant record accessible from the map or navigation.
 - Refined lava into slower gold and red-orange channels that soften at a distance.
