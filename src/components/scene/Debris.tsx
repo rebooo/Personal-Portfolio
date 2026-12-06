@@ -1,0 +1,174 @@
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import * as THREE from 'three';
+import { VOXEL, chunks, gridToWorld, worldBox } from '../../data/loadChunks';
+import { nightFactor } from '../../state/useWorldStore';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
+import { generateChunk } from './biomes';
+import { mulberry32 } from './voxel';
+
+const DEBRIS_COLORS = [0x3a2d26, 0x5a463b, 0x2a2420, 0x6b4a2f, 0x4a3a30];
+const DEBRIS_COUNT = 30;
+const EMBER_COUNT = 10;
+
+interface Bit {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  speed: number;
+  phase: number;
+  spin: number;
+}
+
+/** ~30 tiny cubes bobbing slowly below the island. */
+function FloatingDebris() {
+  const reduced = useReducedMotion();
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  const bits = useMemo<Bit[]>(() => {
+    const rng = mulberry32(99);
+    return Array.from({ length: DEBRIS_COUNT }, () => ({
+      x: worldBox.minX - 2 + rng() * (worldBox.width + 4),
+      y: -3.5 - rng() * 6.5,
+      z: worldBox.minZ - 2 + rng() * (worldBox.depth + 4),
+      size: (0.1 + rng() * 0.2) * VOXEL * 2,
+      speed: 0.3 + rng() * 0.5,
+      phase: rng() * Math.PI * 2,
+      spin: (rng() - 0.5) * 0.5,
+    }));
+  }, []);
+
+  const write = (t: number) => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    bits.forEach((b, i) => {
+      dummy.position.set(b.x, b.y + Math.sin(t * b.speed + b.phase) * 0.18, b.z);
+      dummy.rotation.set(b.phase, t * b.spin + b.phase, 0);
+      dummy.scale.setScalar(b.size);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const color = new THREE.Color();
+    bits.forEach((_, i) => mesh.setColorAt(i, color.setHex(DEBRIS_COLORS[i % DEBRIS_COLORS.length])));
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    write(0);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bits]);
+
+  useFrame(({ clock }) => {
+    if (!reduced) write(clock.elapsedTime);
+  });
+
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, DEBRIS_COUNT]} castShadow frustumCulled={false}>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial flatShading roughness={0.95} />
+    </instancedMesh>
+  );
+}
+
+interface Ember {
+  tip: number;
+  age: number;
+  life: number;
+  size: number;
+  fall: number;
+  dx: number;
+  dz: number;
+}
+
+/** A few glowing cubes that slowly fall from lava tips and respawn. */
+function Embers() {
+  const reduced = useReducedMotion();
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const mat = useRef<THREE.MeshBasicMaterial>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+
+  const tips = useMemo(
+    () =>
+      chunks.flatMap((c) => {
+        const [ox, , oz] = gridToWorld(c.grid);
+        return generateChunk(c).lavaTips.map(([x, y, z]) => [ox + x, y, oz + z] as const);
+      }),
+    [],
+  );
+
+  const embers = useMemo<Ember[]>(() => {
+    const rng = Math.random;
+    return Array.from({ length: tips.length ? EMBER_COUNT : 0 }, () => spawn(rng, tips.length, true));
+  }, [tips]);
+
+  function spawn(rng: () => number, n: number, randomAge: boolean): Ember {
+    const life = 3 + rng() * 3;
+    return {
+      tip: Math.floor(rng() * n),
+      age: randomAge ? rng() * life : 0,
+      life,
+      size: VOXEL * (0.16 + rng() * 0.12),
+      fall: 0.4 + rng() * 0.4,
+      dx: (rng() - 0.5) * 0.15,
+      dz: (rng() - 0.5) * 0.15,
+    };
+  }
+
+  const write = () => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    embers.forEach((e, i) => {
+      const [x, y, z] = tips[e.tip];
+      const t = e.age / e.life;
+      dummy.position.set(x + e.dx * e.age, y - 0.15 - e.fall * e.age, z + e.dz * e.age);
+      dummy.scale.setScalar(Math.max(0.0001, e.size * (1 - t * t)));
+      dummy.rotation.set(e.age, e.age * 0.7, 0);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+  };
+
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const color = new THREE.Color('#ff9a2e');
+    embers.forEach((_, i) => mesh.setColorAt(i, color));
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    write();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [embers]);
+
+  useFrame((_, dt) => {
+    mat.current?.color.setScalar(0.95 + 0.5 * nightFactor.current);
+    if (reduced || embers.length === 0) return;
+    for (let i = 0; i < embers.length; i++) {
+      const e = embers[i];
+      e.age += Math.min(dt, 0.1);
+      if (e.age >= e.life) embers[i] = spawn(Math.random, tips.length, false);
+    }
+    write();
+  });
+
+  if (embers.length === 0) return null;
+  return (
+    <instancedMesh ref={ref} args={[undefined, undefined, embers.length]} frustumCulled={false}>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshBasicMaterial ref={mat} toneMapped={false} />
+    </instancedMesh>
+  );
+}
+
+export function Debris() {
+  return (
+    <>
+      <FloatingDebris />
+      <Embers />
+    </>
+  );
+}

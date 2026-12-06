@@ -1,0 +1,99 @@
+[
+  {
+    "id": "spawn",
+    "grid": [0, 0],
+    "biome": "plains",
+    "prop": "campfire",
+    "title": "About Me",
+    "category": "about",
+    "date": "2024-01",
+    "summary": "Hi, I'm Jimmy He — a software engineer who likes building tidy, tactile things for the web.",
+    "tags": ["Software Engineer", "Web", "3D", "Open to work"],
+    "content": [
+      "I build interactive web apps with a focus on clean architecture and delightful details.",
+      "I enjoy turning fuzzy ideas into shipped products, from the data model to the last pixel.",
+      "Currently exploring real-time 3D on the web (three.js / React Three Fiber).",
+      "Status: open to new opportunities — see the Beacon chunk to get in touch."
+    ]
+  },
+  {
+    "id": "workshop",
+    "grid": [1, 0],
+    "biome": "workshop",
+    "prop": "anvil",
+    "title": "The Workshop",
+    "category": "project",
+    "date": "2025-06",
+    "summary": "Flagship projects forged end-to-end: from design and architecture to deployment.",
+    "tags": ["React", "TypeScript", "Node.js", "PostgreSQL"],
+    "content": [
+      "Project Alpha — a full-stack task platform with real-time collaboration and offline support.",
+      "Project Beta — a data dashboard that turns messy CSVs into shareable, interactive charts.",
+      "Project Gamma — an open-source CLI that scaffolds production-ready services in seconds.",
+      "Replace these placeholders with your real projects."
+    ],
+    "links": {
+      "github": "https://github.com/your-handle/project-alpha",
+      "demo": "https://example.com/demo"
+    }
+  },
+  {
+    "id": "library",
+    "grid": [0, 1],
+    "biome": "library",
+    "prop": "bookshelf",
+    "title": "The Library",
+    "category": "experience",
+    "date": "2025-01",
+    "summary": "Education, experience and the technical skills I reach for most often.",
+    "tags": ["Education", "Skills", "Experience"],
+    "content": [
+      "B.S. in Computer Science, Your University (2020 – 2024).",
+      "Software Engineer Intern / Engineer — Example Co. (2024 – present).",
+      "Languages: TypeScript, JavaScript, Python, SQL.",
+      "Tools: React, Node.js, three.js, Docker, GitHub Actions.",
+      "Download my full resume below."
+    ],
+    "links": {
+      "resume": "resume.pdf"
+    }
+  },
+  {
+    "id": "beacon",
+    "grid": [-1, 0],
+    "biome": "beacon",
+    "prop": "lantern",
+    "title": "The Beacon",
+    "category": "contact",
+    "date": "2024-06",
+    "summary": "Send a signal — I'd love to hear from you.",
+    "tags": ["Contact", "Collaboration"],
+    "content": [
+      "Best way to reach me is email; I usually reply within a day or two.",
+      "I'm happy to chat about roles, freelance work, or open-source collaboration.",
+      "Find my code on GitHub and say hi on LinkedIn."
+    ],
+    "links": {
+      "github": "https://github.com/your-handle",
+      "linkedin": "https://www.linkedin.com/in/your-handle",
+      "email": "you@example.com"
+    }
+  },
+  {
+    "id": "summit",
+    "grid": [1, 1],
+    "biome": "mountain",
+    "prop": "trophy",
+    "title": "Summit: A New Milestone",
+    "category": "milestone",
+    "date": "2026-12",
+    "summary": "A sample expansion chunk — proof that the world grows with one JSON entry.",
+    "tags": ["Milestone", "Expansion", "Sample"],
+    "content": [
+      "This chunk was added by appending a single entry to src/data/chunks.json.",
+      "No scene, camera or layout code changed: bounds, camera fit and clamps are computed from data.",
+      "The latest dated chunk also powers the 'Latest' toast shown on load.",
+      "Replace this with a real achievement, project or career milestone."
+    ]
+  }
+]

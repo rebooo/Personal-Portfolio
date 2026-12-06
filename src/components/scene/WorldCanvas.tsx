@@ -1,0 +1,43 @@
+import { useMemo } from 'react';
+import { Canvas } from '@react-three/fiber';
+import * as THREE from 'three';
+import { chunks } from '../../data/loadChunks';
+import { useWorldStore } from '../../state/useWorldStore';
+import { CameraRig } from './CameraRig';
+import { ChunkTile } from './ChunkTile';
+import { Clouds } from './Clouds';
+import { Debris } from './Debris';
+import { Lighting } from './Lighting';
+
+export default function WorldCanvas() {
+  const select = useWorldStore((s) => s.select);
+  const setSceneReady = useWorldStore((s) => s.setSceneReady);
+
+  // Load-in order: closest to the origin first.
+  const order = useMemo(() => {
+    const sorted = [...chunks].sort(
+      (a, b) => Math.hypot(a.grid[0], a.grid[1]) - Math.hypot(b.grid[0], b.grid[1]),
+    );
+    return new Map(sorted.map((c, i) => [c.id, i]));
+  }, []);
+
+  return (
+    <Canvas
+      // 'percentage' = PCFShadowMap (PCFSoftShadowMap was removed in recent three.js)
+      shadows="percentage"
+      dpr={[1, 2]}
+      gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping }}
+      onCreated={() => requestAnimationFrame(() => setSceneReady(true))}
+      onPointerMissed={() => select(null)}
+      aria-label="Interactive 3D map of portfolio chunks"
+    >
+      <Lighting />
+      <CameraRig />
+      {chunks.map((c) => (
+        <ChunkTile key={c.id} chunk={c} index={order.get(c.id) ?? 0} />
+      ))}
+      <Clouds />
+      <Debris />
+    </Canvas>
+  );
+}
