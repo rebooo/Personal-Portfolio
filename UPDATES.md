@@ -2,7 +2,7 @@
 
 ## 2026-12-06
 
-- Fixed flickering stepping-stone tops by keeping the stone body just under its grass or stone cap.
+- Fixed flickering stepping-stone tops by stacking the stone body under its grass or stone cap with no overlap.
 - Fixed path routing so winding paths reach solid prop clearings again; About Me, The Beacon and Summit regain their landing paths, and About Me its path lanterns.
 - Kept the plains pond shore off clearings, the cottage, and landing forecourts, shrinking the pond on crowded islands.
 - Added a small voxel character of the owner on About Me that warms up at the campfire, strolls to landings and lookouts, looks around and waves.

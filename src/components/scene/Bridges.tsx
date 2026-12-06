@@ -229,8 +229,9 @@ export function Bridges() {
           const x = x0 + dx * f + px * st.lateral;
           const z = z0 + dz * f + pz * st.lateral;
           const i = l.sFirst + k * STONE_PARTS;
-          // Body top stays 0.02 under the cap's top face (they used to be coplanar and z-fought).
-          place(sm, i, x, top - 0.17, z, st.yaw, 0, st.size, 0.3, st.size);
+          // Body and cap are stacked, never overlapping: any shared or near-shared face z-fights at this camera's depth
+          // range (the cap's top used to be coplanar with the body's, and its sides only 0.008 outside the body's).
+          place(sm, i, x, top - 0.195, z, st.yaw, 0, st.size, 0.25, st.size);
           place(sm, i + 1, x, top - 0.035, z, st.yaw, 0, st.size * 1.04, 0.07, st.size * 1.04);
           place(sm, i + 2, x, top - 0.36, z, st.yaw + 0.4, 0, st.size * 0.62, 0.22, st.size * 0.62);
         }
