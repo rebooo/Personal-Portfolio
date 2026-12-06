@@ -48,15 +48,17 @@ Requires Node `^20.19` or `>=22.12` (a Vite 8 requirement).
 | --- | --- | --- |
 | `id` | string | Unique. Also seeds the procedural terrain, so the same id always looks the same. |
 | `grid` | `[x, z]` | Integer grid cell. Any integers, including negative. Each cell holds one chunk of up to 7×7 world units (14×14 voxel columns; the island itself is an organic shape inside that box); keep cells unique. Chunks on orthogonally adjacent cells are joined by a rope bridge or floating stepping stones automatically. |
+| `detached` | boolean | Optional. Keeps an island separate from neighbouring bridge landings. |
 | `biome` | see below | Terrain style. |
 | `prop` | see below | Optional small object standing on the chunk. |
-| `elevation` | number | Optional island height above the base plane, in world units (may be negative). Default per biome (beacon +1.5, mountain +0.6, library +0.25, plains 0, workshop −0.5) plus a small hashed jitter (±0.2); an explicit value is used as given. |
+| `elevation` | number | Optional island height above the base plane, in world units (may be negative). Default per biome (beacon +1.5, mountain +0.6, library +0.25, plains 0, workshop −0.5, arcade +0.2) plus a small hashed jitter (±0.2); an explicit value is used as given. |
 | `title` | string | Shown on hover and in the drawer. |
-| `category` | `about` `project` `experience` `contact` `milestone` | Colour-coded badge. The Projects list shows `project`, `experience` and `milestone`. |
+| `category` | `about` `project` `experience` `contact` `milestone` `personal` | Beyond Work opens the first personal island. The Projects list shows `project`, `experience` and `milestone`. |
 | `date` | `"YYYY-MM"` or `"YYYY-MM-DD"` | Optional. Powers the Timeline (newest first) and the "Latest" toast (the newest dated chunk). Undated chunks go under "Always here". |
 | `summary` | string | Lead paragraph. |
 | `tags` | string[] | Chips. |
 | `content` | string or string[] | A string is split into paragraphs on blank lines; an array renders as bullet points. |
+| `sections` | { title, entries: string[] }[] | Optional titled lists below the write-up. Append achievements or future topics to the Beyond Work entry here. |
 | `links` | object | Optional: `github`, `demo`, `external`, `resume`, `linkedin`, `email`. `email` becomes a `mailto:` link. `resume` may be relative to `public/` (for example `"resume.pdf"`). |
 | `model` | string | Optional `.glb` path (see below). Replaces the procedural visual. |
 
@@ -81,6 +83,7 @@ Every biome builds multi-tier terrain (1–3 hills / plateaus, ledges, a recesse
 | `workshop` | Open-air timber shelter (4 posts, sloped plank roof) over a furnace with a glowing mouth, chimney, smoke and drifting embers and the anvil; stacked barrels (iron bands) and crates, workbench, a minecart track ending in a cart with an ore pile, sandstone terraces, cacti |
 | `library` | Terraced stone garden (retaining walls, planters), ruined archway and mossy pillars of broken heights, bookshelves with book piles, glowing rune plates / stones (slow pulse), lanterns, lectern with a floating, turning open book, pines; butterflies / fireflies |
 | `beacon` | Stepped monument (iron tier → stone tier → glass-bright beacon block, four lamp pillars) inside a broken, weathered, mossy ring wall; stone braziers with flickering flames; cyan crystal clusters on the rock, the cliff sides and the underside; light beam (faint by day, strong at night) with rising motes and a cyan point light |
+| `arcade` | A wooden arcade cabinet on a small grassy stage, with a pixel crown and tournament pennants |
 | `mountain` | Jagged, asymmetric basalt spires with strata and pale caps, a lava pool and a lava stream that runs over the cliff and the underside, glowing magma cracks down the cliff faces, dark-stone overhangs |
 
 ### Props
@@ -148,5 +151,5 @@ Drop your PDF at `public/resume.pdf`. The starter data already points `links.res
 - **Lava**: the existing emissive mesh shades square pixels from red-orange to gold. The pattern flows slowly down cliff faces using the reduced-motion-aware scene clock, with a soft glow at the crater.
 - **Idle motion** (island bob, bridge / stepping-stone flex, debris tumble, birds, butterflies / fireflies, smoke, vine sway, water shimmer, floating book, motes, beam pulse, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
 - `prefers-reduced-motion` is respected (live, no reload): no load-in rise, bob, auto-rotate, drift, pulses, embers, flicker, birds, butterflies, smoke, vine sway or water shimmer (everything stays visible, just still); camera moves snap and day/night switches instantly. User-initiated orbit/zoom still works.
-- Rendering budget: grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more. The default five-chunk world renders in ≈ 82 draw calls and ≈ 63k triangles including the shadow pass (each chunk adds ≈ 14 calls). Only the campfire, the standing lantern(s), the furnace and the beacon add real point lights (≤ 6 in the whole scene); extra lanterns, windows, braziers, rune plates and crystals are emissive voxels / boxes plus a cheap additive glow sprite, never lights – keep it that way.
+- Rendering budget: grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more. The original five-chunk world rendered in ≈ 82 draw calls and ≈ 63k triangles including the shadow pass (each chunk adds ≈ 14 calls). Only the campfire, the standing lantern(s), the furnace and the beacon add real point lights (≤ 6 in the whole scene); extra lanterns, windows, braziers, rune plates and crystals are emissive voxels / boxes plus a cheap additive glow sprite, never lights – keep it that way.
 - If WebGL is unavailable the app skips the canvas and opens the Projects list.

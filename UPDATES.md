@@ -2,6 +2,9 @@
 
 ## 2026-12-06
 
+- Added an original voxel wordmark, compact navigation, and solid map panels with locally hosted Bungee, Space Grotesk, and DM Sans.
+- Added the detached Beyond Work arcade island and a data-driven Valorant record accessible from the map or navigation.
+- Refined lava into slower gold and red-orange channels that soften at a distance.
 - Fixed all three cloud layers at their seeded positions and gave them crisp, shaded voxel faces.
 - Added red-orange and gold lava pixels, slow downward flow, and a soft crater glow.
 - Added a one-sentence project overview to the agent handoff.

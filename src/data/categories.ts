@@ -9,6 +9,11 @@ export interface CategoryStyle {
 }
 
 export const CATEGORY_STYLES: Record<Category, CategoryStyle> = {
+  personal: {
+    label: 'Personal',
+    badge: 'bg-teal-400/15 text-teal-200 border-teal-400/40',
+    dot: 'bg-teal-400',
+  },
   about: {
     label: 'About',
     badge: 'bg-emerald-400/15 text-emerald-300 border-emerald-400/40',

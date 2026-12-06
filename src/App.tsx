@@ -24,7 +24,7 @@ function hasWebGL(): boolean {
 function NoWebGLNote() {
   return (
     <div className="absolute inset-0 flex items-end justify-center p-6 pb-10">
-      <p className="max-w-md rounded-2xl border border-white/10 bg-slate-950/75 px-4 py-3 text-center text-sm text-slate-100 backdrop-blur-xl">
+      <p className="max-w-md border-l-2 border-[#dda16b] bg-[#20322f] px-4 py-3 text-center text-sm text-slate-100">
         3D isn’t available on this device (WebGL is disabled or unsupported), so here’s the list view instead.
       </p>
     </div>

@@ -3,6 +3,8 @@ import { mulberry32, hashString } from '../voxel';
 
 /** Per-biome character of the footprint mask. */
 export interface ShapeStyle {
+  /** Nominal radius in columns before the rim is carved. */
+  radius?: number;
   /** Superellipse exponent: 2 = ellipse (round), 3+ = squarer. */
   n: number;
   /** Angular noise amplitude multiplier (1 = default; mountains are jagged). */
@@ -122,7 +124,7 @@ export function buildShape(id: string, style: ShapeStyle): Shape {
   const half = (N - 1) / 2;
   const cx = half + (rng() * 2 - 1) * 1.0;
   const cz = half + (rng() * 2 - 1) * 1.0;
-  const R0 = 7.2;
+  const R0 = style.radius ?? 7.2;
   const ax = R0 * (0.92 + rng() * 0.14);
   const az = R0 * (0.92 + rng() * 0.14);
   const ph = Array.from({ length: 6 }, () => rng() * Math.PI * 2);

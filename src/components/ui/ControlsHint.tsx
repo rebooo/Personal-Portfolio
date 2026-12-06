@@ -28,7 +28,7 @@ export function ControlsHint() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.6 }}
-          className="pointer-events-none fixed bottom-4 right-4 z-20 hidden rounded-xl bg-slate-950/60 px-3 py-2 text-xs font-medium text-slate-100 backdrop-blur-md md:block"
+          className="pointer-events-none fixed bottom-4 right-4 z-20 hidden border-l-2 border-[#e6ad78] bg-[#20312f] px-3 py-2 text-xs font-medium text-slate-100 md:block"
         >
           Drag to rotate · Right-drag to pan · Scroll to zoom · Click a chunk
         </motion.p>

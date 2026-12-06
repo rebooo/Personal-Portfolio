@@ -45,7 +45,7 @@ function Content({ chunk }: { chunk: Chunk }) {
         <ul className="space-y-2.5">
           {chunk.content.map((line, i) => (
             <li key={i} className="flex gap-3">
-              <span aria-hidden className="mt-[0.55rem] h-2 w-2 shrink-0 bg-amber-300" />
+              <span aria-hidden className="mt-[0.55rem] h-2 w-2 shrink-0 bg-[#f2c180]" />
               <span>{line}</span>
             </li>
           ))}
@@ -85,7 +85,7 @@ export function ChunkDrawer() {
           animate={{ x: 0, y: 0 }}
           exit={narrow ? { y: '100%' } : { x: '110%' }}
           transition={{ type: 'spring', stiffness: 300, damping: 32 }}
-          className="fixed inset-0 z-50 flex flex-col overflow-hidden border border-white/10 bg-slate-950/85 text-slate-50 shadow-2xl backdrop-blur-xl md:inset-auto md:bottom-3 md:right-3 md:top-[76px] md:w-[min(46vw,560px)] md:rounded-2xl md:bg-slate-950/75"
+          className="field-panel chunk-drawer fixed inset-0 z-50 flex flex-col overflow-hidden border border-white/10 bg-[#233331] text-slate-50 md:inset-auto md:bottom-3 md:right-3 md:top-[76px] md:w-[min(46vw,560px)]"
         >
           <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
             <div className="flex flex-wrap items-center gap-3">
@@ -101,7 +101,7 @@ export function ChunkDrawer() {
               type="button"
               onClick={() => select(null)}
               aria-label="Close"
-              className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/5 transition-colors hover:bg-white/15"
+              className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-white/10 bg-white/5 transition-colors hover:bg-white/15"
             >
               <CloseIcon />
             </button>
@@ -125,7 +125,7 @@ export function ChunkDrawer() {
                   {chunk.tags.map((t) => (
                     <li
                       key={t}
-                      className="rounded-lg border border-white/10 bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100"
+                      className="rounded-sm border border-white/10 bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100"
                     >
                       {t}
                     </li>
@@ -134,6 +134,15 @@ export function ChunkDrawer() {
               )}
 
               <Content chunk={chunk} />
+
+              {chunk.sections?.map(section => (
+                <section key={section.title} className="record-section">
+                  <h3>{section.title}</h3>
+                  <ul>
+                    {section.entries.map(entry => <li key={entry}>{entry}</li>)}
+                  </ul>
+                </section>
+              ))}
 
               {chunk.links && (
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -145,7 +154,7 @@ export function ChunkDrawer() {
                         key={key}
                         href={href}
                         {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-amber-300 px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-200"
+                        className="inline-flex min-h-11 items-center gap-2 rounded-sm bg-[#f2c180] px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-[#ffdc9a]"
                       >
                         <Icon className="h-4 w-4" />
                         {label}
@@ -162,7 +171,7 @@ export function ChunkDrawer() {
               <button
                 type="button"
                 onClick={() => select(prev.id)}
-                className="flex min-h-11 min-w-0 items-center gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-left text-sm transition-colors hover:bg-white/15"
+                className="flex min-h-11 min-w-0 items-center gap-2 rounded-sm border border-white/10 bg-white/5 px-3 text-left text-sm transition-colors hover:bg-white/15"
               >
                 <ArrowLeftIcon className="h-4 w-4 shrink-0" />
                 <span className="min-w-0">
@@ -173,7 +182,7 @@ export function ChunkDrawer() {
               <button
                 type="button"
                 onClick={() => select(next.id)}
-                className="flex min-h-11 min-w-0 items-center justify-end gap-2 rounded-xl border border-white/10 bg-white/5 px-3 text-right text-sm transition-colors hover:bg-white/15"
+                className="flex min-h-11 min-w-0 items-center justify-end gap-2 rounded-sm border border-white/10 bg-white/5 px-3 text-right text-sm transition-colors hover:bg-white/15"
               >
                 <span className="min-w-0">
                   <span className="block font-pixel text-[9px] uppercase tracking-wider text-slate-400">Next</span>

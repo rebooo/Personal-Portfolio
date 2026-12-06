@@ -12,7 +12,7 @@ export function DayNightToggle() {
       aria-pressed={isNight}
       aria-label="Night mode"
       title={isNight ? 'Switch to day' : 'Switch to night'}
-      className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-white/5 text-slate-50 transition-colors hover:bg-white/15"
+      className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-sm border border-white/10 bg-white/5 text-slate-50 transition-colors hover:bg-white/15"
     >
       <AnimatePresence mode="wait" initial={false}>
         <motion.span

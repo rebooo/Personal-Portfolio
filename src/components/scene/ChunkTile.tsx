@@ -197,7 +197,7 @@ export function ChunkTile({ chunk, index }: Props) {
 
         {hovered && !selected && (
           <Html position={[boxCx, topY + 0.7, boxCz]} center zIndexRange={[10, 0]} pointerEvents="none">
-            <div className="pointer-events-none flex select-none flex-col items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-slate-950/80 px-3 py-1.5 text-slate-50 shadow-xl backdrop-blur-md">
+            <div className="pointer-events-none flex select-none flex-col items-center gap-1 whitespace-nowrap border-l-2 border-[#dda16b] bg-[#20322f] px-3 py-1.5 text-[#fff0d2]">
               <span className="font-pixel text-[9px] uppercase tracking-wider text-slate-300">{style.label}</span>
               <span className="text-sm font-semibold leading-none">{chunk.title}</span>
             </div>

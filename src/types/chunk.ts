@@ -1,6 +1,6 @@
-export type Biome = 'plains' | 'workshop' | 'library' | 'beacon' | 'mountain';
+export type Biome = 'plains' | 'workshop' | 'library' | 'beacon' | 'mountain' | 'arcade';
 export type Prop = 'campfire' | 'anvil' | 'bookshelf' | 'lantern' | 'trophy';
-export type Category = 'about' | 'project' | 'experience' | 'contact' | 'milestone';
+export type Category = 'about' | 'project' | 'experience' | 'contact' | 'milestone' | 'personal';
 
 export interface ChunkLinks {
   github?: string;
@@ -15,6 +15,8 @@ export interface Chunk {
   id: string;
   /** Integer grid coordinates [x, z]. May be negative. */
   grid: [number, number];
+  /** Independently floating island, without bridge landings on its neighbours. */
+  detached?: boolean;
   biome: Biome;
   prop?: Prop;
   /**
@@ -27,6 +29,7 @@ export interface Chunk {
   /** "YYYY-MM" or "YYYY-MM-DD" */
   date?: string;
   summary: string;
+  sections?: { title: string; entries: string[] }[];
   tags: string[];
   /** string = paragraphs (split on blank lines); array = bullet points */
   content: string | string[];

@@ -24,10 +24,10 @@ export const LANDING_Y = LANDING_H * VOXEL;
 /** Max random xz offset of a chunk origin from its grid cell centre (world units). */
 export const JITTER_XZ = 0.35;
 
-const BIOMES: readonly Biome[] = ['plains', 'workshop', 'library', 'beacon', 'mountain'];
+const BIOMES: readonly Biome[] = ['plains', 'workshop', 'library', 'beacon', 'mountain', 'arcade'];
 
 /** Default island elevation (world units) per biome; `Chunk.elevation` overrides it. */
-const BIOME_ELEVATION: Record<Biome, number> = { beacon: 1.5, plains: 0, library: 0.25, workshop: -0.5, mountain: 0.6 };
+const BIOME_ELEVATION: Record<Biome, number> = { beacon: 1.5, plains: 0, library: 0.25, workshop: -0.5, mountain: 0.6, arcade: 0.2 };
 
 export const chunks: Chunk[] = raw as unknown as Chunk[];
 
@@ -130,7 +130,8 @@ export interface BridgeLink {
 
 /** One link for every pair of orthogonally adjacent grid cells that both hold a chunk (computed from the data). */
 export const bridgeLinks: BridgeLink[] = (() => {
-  const byCell = new Map(chunks.map((c) => [c.grid.join(','), c]));
+  const connected = chunks.filter(c => !c.detached);
+  const byCell = new Map(connected.map((c) => [c.grid.join(','), c]));
   const out: BridgeLink[] = [];
   const make = (ca: Chunk, cb: Chunk, axis: 'x' | 'z') => {
     const [lo, hi] = ca.id < cb.id ? [ca.id, cb.id] : [cb.id, ca.id];
@@ -153,7 +154,7 @@ export const bridgeLinks: BridgeLink[] = (() => {
       seed: hash01(`${key}|seed`),
     });
   };
-  for (const c of chunks) {
+  for (const c of connected) {
     const [x, z] = c.grid;
     const east = byCell.get(`${x + 1},${z}`);
     const south = byCell.get(`${x},${z + 1}`);

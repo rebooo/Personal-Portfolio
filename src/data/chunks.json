@@ -95,5 +95,22 @@
       "The latest dated chunk also powers the 'Latest' toast shown on load.",
       "Replace this with a real achievement, project or career milestone."
     ]
+  },
+  {
+    "id": "beyond-work",
+    "grid": [-1, 1],
+    "detached": true,
+    "biome": "arcade",
+    "title": "Beyond Work",
+    "category": "personal",
+    "summary": "I play competitive FPS games. Valorant is where I’ve spent the most time testing myself as a teammate.",
+    "tags": ["Valorant", "Tactical shooters"],
+    "content": "What draws me to tactical shooters is how much can hinge on one call. Reading a round, sharing what I see, and committing to a play together are my favorite parts of competing.",
+    "sections": [
+      {
+        "title": "Valorant record",
+        "entries": ["High School National Champion", "Two-Time State Champion", "Radiant-ranked player"]
+      }
+    ]
   }
 ]

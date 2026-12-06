@@ -47,10 +47,14 @@ const glowMaterial = (() => {
         if (isLava > 0.5) {
           // Four square texels per voxel. Rising phase carries the hot seams down vertical faces.
           vec2 pixel = floor(vLavaUV * 8.0);
-          float row = pixel.y * 0.84 + uTime * 0.78;
-          float heat = sin(row + 1.7 * sin(pixel.x * 0.9)) + 0.52 * sin(row * 0.63 - pixel.x * 1.13);
-          vec3 magma = mix(diffuseColor.rgb, vec3(0.55, 0.048, 0.006), 0.82 * smoothstep(0.3, 1.05, -heat));
-          diffuseColor.rgb = mix(magma, vec3(1.0, 0.62, 0.063), 0.88 * smoothstep(0.48, 1.12, heat));
+          float row = pixel.y * 0.65 + uTime * 0.52;
+          float channel = sin(pixel.x * 0.81 + 0.55 * sin(row * 0.68));
+          float heat = sin(row + 1.6 * channel) + 0.48 * channel;
+          // Let fine veins merge into the base orange once a screen pixel spans multiple texels.
+          vec2 footprint = fwidth(vLavaUV * 8.0);
+          float detail = 1.0 - smoothstep(0.55, 1.8, max(footprint.x, footprint.y));
+          vec3 magma = mix(diffuseColor.rgb, vec3(0.48, 0.038, 0.008), detail * 0.84 * smoothstep(0.2, 1.05, -heat));
+          diffuseColor.rgb = mix(magma, vec3(1.0, 0.68, 0.09), detail * 0.85 * smoothstep(0.52, 1.23, heat));
           diffuseColor.rgb *= 1.0 + uAmp * 0.5 * sin(uTime * ${PULSE_SPEED.toFixed(2)} + vPhase);
         }
         // Cool glow (beacon block, crystals) breathes a little too.

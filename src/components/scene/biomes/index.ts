@@ -25,6 +25,7 @@ import {
 import { propBoxes, propFeatures } from '../props';
 import { cellKey, createCtx, type BiomeSpec } from './ctx';
 import { beacon } from './beacon';
+import { arcade } from './arcade';
 import { library } from './library';
 import { mountain } from './mountain';
 import { plains } from './plains';
@@ -33,7 +34,7 @@ import { addMagma, addOre, addVines, buildUnderside, underTips } from './undersi
 import { workshop } from './workshop';
 
 /** Biome registry – add a new biome by adding one entry (and the `Biome` union member). */
-export const BIOME_SPECS: Record<Biome, BiomeSpec> = { plains, workshop, library, beacon, mountain };
+export const BIOME_SPECS: Record<Biome, BiomeSpec> = { plains, workshop, library, beacon, mountain, arcade };
 
 const cache = new Map<string, ChunkData>();
 

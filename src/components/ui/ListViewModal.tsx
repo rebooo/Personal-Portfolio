@@ -20,7 +20,7 @@ function Tags({ tags }: { tags: string[] }) {
   return (
     <ul className="mt-3 flex flex-wrap gap-1.5">
       {tags.map((t) => (
-        <li key={t} className="rounded-md border border-white/10 bg-white/10 px-2 py-0.5 text-xs text-slate-100">
+        <li key={t} className="rounded-sm border border-white/10 bg-white/10 px-2 py-0.5 text-xs text-slate-100">
           {t}
         </li>
       ))}
@@ -38,7 +38,7 @@ function ProjectsList({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <ul className="grid gap-3 sm:grid-cols-2">
       {items.map((c) => (
-        <li key={c.id} className="flex flex-col rounded-2xl border border-white/10 bg-white/5 p-4">
+        <li key={c.id} className="project-entry flex flex-col rounded-sm border border-white/10 bg-white/5 p-4">
           <div className="flex flex-wrap items-center gap-2">
             <CategoryBadge category={c.category} />
             {c.date && (
@@ -51,7 +51,7 @@ function ProjectsList({ onOpen }: { onOpen: (id: string) => void }) {
           <button
             type="button"
             onClick={() => onOpen(c.id)}
-            className="mt-4 inline-flex min-h-11 items-center justify-center self-start rounded-xl bg-amber-300 px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-amber-200"
+            className="mt-4 inline-flex min-h-11 items-center justify-center self-start rounded-sm bg-[#f2c180] px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-[#ffdc9a]"
           >
             Open on map
           </button>
@@ -72,7 +72,7 @@ function TimelineItem({ c, onOpen }: { c: Chunk; onOpen: (id: string) => void })
       <button
         type="button"
         onClick={() => onOpen(c.id)}
-        className="mt-1 block w-full rounded-xl border border-white/10 bg-white/5 p-3 text-left transition-colors hover:bg-white/15"
+        className="mt-1 block w-full rounded-sm border border-white/10 bg-white/5 p-3 text-left transition-colors hover:bg-white/15"
       >
         <span className="flex flex-wrap items-center gap-2">
           <CategoryBadge category={c.category} />
@@ -147,7 +147,7 @@ export function ListViewModal() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-40 flex items-stretch justify-center bg-slate-950/50 backdrop-blur-sm sm:items-center sm:p-6 sm:pt-24"
+          className="fixed inset-0 z-40 flex items-stretch justify-center bg-[#192b2b]/55 sm:items-center sm:p-6 sm:pt-24"
           onMouseDown={(e) => {
             if (e.target === e.currentTarget) close();
           }}
@@ -161,7 +161,7 @@ export function ListViewModal() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 16, scale: 0.98 }}
             transition={{ type: 'spring', stiffness: 320, damping: 32 }}
-            className="flex w-full flex-col overflow-hidden border border-white/10 bg-slate-950/90 pt-[76px] text-slate-50 shadow-2xl backdrop-blur-xl sm:max-h-full sm:w-[min(92vw,880px)] sm:rounded-2xl sm:bg-slate-950/80 sm:pt-0"
+            className="field-panel list-panel flex w-full flex-col overflow-hidden border border-white/10 bg-[#233331] pt-0 text-slate-50 sm:max-h-full sm:w-[min(92vw,880px)] sm:pt-0"
           >
             <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
               <div>
@@ -175,7 +175,7 @@ export function ListViewModal() {
                       type="button"
                       aria-pressed={listView === m.id}
                       onClick={() => openList(m.id)}
-                      className={`min-h-11 rounded-lg px-3 text-sm font-semibold transition-colors ${
+                      className={`min-h-11 rounded-sm px-3 text-sm font-semibold transition-colors ${
                         listView === m.id ? 'bg-white text-slate-950' : 'bg-white/5 text-slate-200 hover:bg-white/15'
                       }`}
                     >
@@ -189,7 +189,7 @@ export function ListViewModal() {
                 type="button"
                 onClick={close}
                 aria-label="Close"
-                className="flex h-11 w-11 shrink-0 items-center justify-center self-start rounded-xl border border-white/10 bg-white/5 transition-colors hover:bg-white/15"
+                className="flex h-11 w-11 shrink-0 items-center justify-center self-start rounded-sm border border-white/10 bg-white/5 transition-colors hover:bg-white/15"
               >
                 <CloseIcon />
               </button>

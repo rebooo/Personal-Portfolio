@@ -5,7 +5,7 @@ export function CategoryBadge({ category }: { category: Category }) {
   const s = categoryStyle(category);
   return (
     <span
-      className={`inline-flex items-center rounded-md border px-2 py-1 font-pixel text-[10px] uppercase leading-none tracking-wider ${s.badge}`}
+      className={`inline-flex items-center rounded-sm border px-2 py-1 font-pixel text-[10px] uppercase leading-none tracking-wider ${s.badge}`}
     >
       {s.label}
     </span>
