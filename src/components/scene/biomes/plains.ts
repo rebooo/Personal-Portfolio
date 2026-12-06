@@ -1,137 +1,291 @@
-import { COLUMNS as N, VOXEL } from '../../../data/loadChunks';
+import { VOXEL } from '../../../data/loadChunks';
 import { columnToLocal, type Vec3 } from '../voxel';
-import { cellKey, type BiomeSpec, type Ctx } from './ctx';
+import { cellKey, type BiomeSpec, type Ctx, type Rect } from './ctx';
 import { DIRT } from './underside';
-import { birch, oak } from './trees';
+import { birch, bushyTree, oak, roundTree, tallTree } from './trees';
+import { WOOD_DARK, bush, fence, lanternPost, mushrooms, rock, spot } from './decor';
 
 const TOPS = [0x5f8f3a, 0x6fa344, 0x679a3f];
+const PATH = [0x8b8b8b, 0x7a6a55, 0x9a9a9a, 0x6e5f4b];
 const BED = 0x7a6a4a;
 const WATER = 0x3d7fa6;
-const WOOD = 0x8a6a42;
-const WOOD_DARK = 0x6b4f30;
 const FLOWERS = [0xe04a4a, 0xffd23f, 0xf4f4f4, 0x9a6bd1];
-
-/** Pond cells (3 × 3 with a bitten corner) in the back-right quadrant; the bed is 1 voxel below the shore. */
-const POND = new Set(['8,1', '9,1', '10,1', '8,2', '9,2', '10,2', '8,3', '9,3']);
-const isPond = (i: number, j: number) => POND.has(cellKey(i, j));
-const isShore = (i: number, j: number) => {
-  if (isPond(i, j)) return false;
-  for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) if (isPond(i + di, j + dj)) return true;
-  return false;
-};
+const PLANK = 0xa5774a;
+const LOG = 0x5e3f26;
+const ROOF = 0x7a3b2e;
 const SHORE_H = 4;
-const FENCE_J = 8;
+const COTTAGE_H = 3;
 
-function plantTrees(c: Ctx): { crowns: Vec3[]; cells: [number, number][] } {
-  const cells: [number, number][] = [];
-  const crowns: Vec3[] = [];
-  // The camera looks from +x/+z, so a tree near the viewer would hide the campfire and the pond behind it:
-  // keep trees in the back half (or on the left / right rims, which are beside the focal points on screen).
-  const viewOk = (i: number, j: number) => i + j <= 8 || i <= 1;
-  const free = (i: number, j: number, gap: number) =>
-    !c.blocked(i, j) && viewOk(i, j) && !cells.some(([a, b]) => Math.max(Math.abs(a - i), Math.abs(b - j)) < gap);
-  const spot = (i0: number, i1: number, j0: number, j1: number, gap: number): [number, number] | null => {
-    for (let t = 0; t < 80; t++) {
-      const i = i0 + Math.floor(c.rng() * (i1 - i0 + 1));
-      const j = j0 + Math.floor(c.rng() * (j1 - j0 + 1));
-      if (free(i, j, gap)) return [i, j];
-    }
-    return null;
-  };
-  const add = (s: [number, number] | null, make: (i: number, j: number) => Vec3) => {
-    if (!s) return;
-    cells.push(s);
-    crowns.push(make(s[0], s[1]));
-  };
-  // Tall, broad oaks at the back (they never hide what is in front); smaller ones towards the viewer.
-  for (let n = 0; n < 2; n++) add(spot(2, 4, 1, 4, 4), (i, j) => oak(c, i, j, 4 + (c.rng() < 0.5 ? 1 : 0), 2));
-  add(spot(1, 1, 6, 10, 3), (i, j) => oak(c, i, j, 2 + (c.rng() < 0.5 ? 1 : 0), c.rng() < 0.5 ? 1 : 2));
-  add(spot(1, 4, 5, 7, 3), (i, j) => oak(c, i, j, 3, 2));
-  for (let n = 0; n < 2; n++) add(spot(4, 7, 0, 4, 3), (i, j) => birch(c, i, j));
-  return { crowns, cells };
+type Side = 'E' | 'W' | 'S' | 'N';
+interface PlainsState {
+  cot: Rect | null;
+  door: { side: Side; cell: [number, number]; out: [number, number] } | null;
+  pond: Rect | null;
+  bite: [number, number] | null;
 }
+const st = (c: Ctx) => c.state as unknown as PlainsState;
+const inRect = (r: Rect, i: number, j: number) => i >= r.i0 && i < r.i0 + r.w && j >= r.j0 && j < r.j0 + r.d;
+const rectDist = (r: Rect, i: number, j: number) => Math.max(r.i0 - i, i - (r.i0 + r.w - 1), r.j0 - j, j - (r.j0 + r.d - 1), 0);
+const isPond = (c: Ctx, i: number, j: number) => {
+  const s = st(c);
+  return !!s.pond && inRect(s.pond, i, j) && !(s.bite && s.bite[0] === i && s.bite[1] === j);
+};
 
-function flowerPatches(c: Ctx, avoid: [number, number][]): Vec3[] {
-  const centres: Vec3[] = [];
-  const okCell = (i: number, j: number) =>
-    i >= 1 && i < N - 1 && j >= 1 && j < N - 1 && !c.blocked(i, j) && !isPond(i, j) && !isShore(i, j) && !avoid.some(([a, b]) => a === i && b === j);
-  const seeds: [number, number][] = [];
-  for (let t = 0; t < 160 && seeds.length < 4; t++) {
-    const i = 1 + Math.floor(c.rng() * (N - 2));
-    const j = 1 + Math.floor(c.rng() * (N - 2));
-    if (!okCell(i, j) || seeds.some(([a, b]) => Math.hypot(a - i, b - j) < 4)) continue;
-    seeds.push([i, j]);
-  }
-  for (const [si, sj] of seeds) {
-    const [px, pz] = columnToLocal(si, sj);
-    centres.push([px, c.H[si][sj] * VOXEL, pz]);
-    const count = 9 + Math.floor(c.rng() * 6);
-    for (let n = 0; n < count; n++) {
-      const i = Math.round(si + (c.rng() - 0.5) * 3.6);
-      const j = Math.round(sj + (c.rng() - 0.5) * 3.6);
-      if (!okCell(i, j)) continue;
-      const [x, z] = columnToLocal(i, j);
-      const s = 0.15 + c.rng() * 0.05;
-      c.box([x + (c.rng() - 0.5) * 0.36, c.H[i][j] * VOXEL + s / 2, z + (c.rng() - 0.5) * 0.36], s, c.pick(FLOWERS), c.rng() * 1.5);
+const NORMAL: Record<Side, [number, number]> = { E: [1, 0], W: [-1, 0], S: [0, 1], N: [0, -1] };
+
+/** The cottage's walls, roof, door, windows and chimney (3 × 4 columns, voxels + sub-voxel details). */
+function cottage(c: Ctx, r: Rect, doorSide: Side, door: [number, number]) {
+  const k0 = COTTAGE_H;
+  const y0 = k0 * VOXEL;
+  const { i0, j0, w, d } = r;
+  const ring = (i: number, j: number) => i === i0 || i === i0 + w - 1 || j === j0 || j === j0 + d - 1;
+  const corner = (i: number, j: number) => (i === i0 || i === i0 + w - 1) && (j === j0 || j === j0 + d - 1);
+  for (let i = i0; i < i0 + w; i++) {
+    for (let j = j0; j < j0 + d; j++) {
+      if (ring(i, j)) {
+        for (let k = k0; k < k0 + 3; k++) {
+          c.put(i, k, j, corner(i, j) ? c.j(LOG, 0.06) : c.j(PLANK, k % 2 ? 0.04 : 0.09));
+        }
+      }
+      c.put(i, k0 + 3, j, c.j(ROOF, 0.06));
     }
   }
-  return centres;
-}
-
-function fenceAndSign(c: Ctx) {
-  const i0 = 7;
-  const i1 = 10;
-  for (let i = i0; i <= i1; i++) {
-    const [x, z] = columnToLocal(i, FENCE_J);
-    const y = c.H[i][FENCE_J] * VOXEL;
-    c.box([x, y + 0.27, z], [0.1, 0.54, 0.1], WOOD_DARK);
-    if (i < i1) {
-      for (const ry of [0.2, 0.42]) c.box([x + VOXEL / 2, y + ry, z], [VOXEL - 0.1, 0.06, 0.05], WOOD);
+  // Gable ridge along the longer axis.
+  const alongJ = d >= w;
+  const mids = (n: number, o: number) => (n % 2 ? [o + (n - 1) / 2] : [o + n / 2 - 1, o + n / 2]);
+  for (let i = i0; i < i0 + w; i++) {
+    for (let j = j0; j < j0 + d; j++) {
+      const onRidge = alongJ ? mids(w, i0).includes(i) : mids(d, j0).includes(j);
+      if (onRidge) c.put(i, k0 + 4, j, c.j(0x8a4636, 0.05));
     }
   }
-  // Signpost beside the landing path.
-  const [sx, sz] = columnToLocal(8, 10);
-  const sy = c.H[8][10] * VOXEL;
-  c.box([sx, sy + 0.45, sz], [0.1, 0.9, 0.1], WOOD_DARK);
-  c.box([sx + 0.06, sy + 0.78, sz], [0.46, 0.15, 0.05], WOOD, 0.3);
-  c.box([sx - 0.04, sy + 0.55, sz], [0.4, 0.13, 0.05], WOOD_DARK, -0.25);
-  c.reserveRect(i0, i1, FENCE_J, FENCE_J);
-  c.reserve(8, 10);
+  const [cx, cz] = columnToLocal(i0 + (w - 1) / 2, j0 + (d - 1) / 2);
+  c.box([cx, y0 + 0.035 + 3 * VOXEL, cz], [w * VOXEL + 0.3, 0.07, d * VOXEL + 0.3], 0x5e2a21); // eaves
+
+  // Door: a recessed opening with a plank door set back into it.
+  const [dx, dz] = columnToLocal(door[0], door[1]);
+  const [nx, nz] = NORMAL[doorSide];
+  c.grid.clear(door[0], k0, door[1]);
+  c.grid.clear(door[0], k0 + 1, door[1]);
+  const dw = nx !== 0 ? [0.07, 0.86, 0.36] : [0.36, 0.86, 0.07];
+  c.box([dx - nx * 0.1, y0 + 0.43, dz - nz * 0.1], dw as Vec3, 0x4a2f1c);
+  c.box([dx - nx * 0.1 + nx * 0.045 - nz * 0.1, y0 + 0.42, dz - nz * 0.1 + nz * 0.045 + nx * 0.1], 0.04, 0xe6b422); // knob
+  c.box([dx + nx * 0.2, y0 + 0.02, dz + nz * 0.2], nx !== 0 ? [0.22, 0.04, 0.46] : [0.46, 0.04, 0.22], 0x7d8087); // step
+  // Windows on the other walls (warm glass, brighter at night, with a glow sprite).
+  const windows: { cell: [number, number]; side: Side }[] = [];
+  const sides: Side[] = (['E', 'W', 'S', 'N'] as Side[]).filter((s) => s !== doorSide);
+  for (const side of sides) {
+    const horizontal = side === 'E' || side === 'W';
+    const len = horizontal ? d : w;
+    if (len < 3 && windows.length >= 2) continue;
+    const mid = Math.floor(len / 2) - (len % 2 === 0 && c.rng() < 0.5 ? 1 : 0);
+    const cell: [number, number] =
+      side === 'E' ? [i0 + w - 1, j0 + mid] : side === 'W' ? [i0, j0 + mid] : side === 'S' ? [i0 + mid, j0 + d - 1] : [i0 + mid, j0];
+    if (windows.length < 3) windows.push({ cell, side });
+  }
+  for (const { cell, side } of windows) {
+    const [wx, wz] = columnToLocal(cell[0], cell[1]);
+    const [wnx, wnz] = NORMAL[side];
+    const wy = y0 + VOXEL * 1.5;
+    const gx = wx + wnx * 0.26;
+    const gz = wz + wnz * 0.26;
+    const size: Vec3 = wnx !== 0 ? [0.03, 0.26, 0.26] : [0.26, 0.26, 0.03];
+    c.lit([gx, wy, gz], size, 0xffd27a);
+    const frame = 0.035;
+    c.box([gx, wy + 0.15, gz], wnx !== 0 ? [0.05, frame, 0.34] : [0.34, frame, 0.05], WOOD_DARK);
+    c.box([gx, wy - 0.15, gz], wnx !== 0 ? [0.06, frame * 1.4, 0.38] : [0.38, frame * 1.4, 0.06], WOOD_DARK);
+    c.box([gx - wnz * 0.17, wy, gz + wnx * 0.17], wnx !== 0 ? [0.05, 0.3, 0.035] : [0.035, 0.3, 0.05], WOOD_DARK);
+    c.box([gx + wnz * 0.17, wy, gz - wnx * 0.17], wnx !== 0 ? [0.05, 0.3, 0.035] : [0.035, 0.3, 0.05], WOOD_DARK);
+    c.glow([gx + wnx * 0.14, wy, gz + wnz * 0.14], 0xffc46b, 0.85, 0, 0.18);
+  }
+  // Chimney on a back corner, with smoke.
+  const corners: [number, number][] = [
+    [i0, j0],
+    [i0 + w - 1, j0],
+    [i0, j0 + d - 1],
+    [i0 + w - 1, j0 + d - 1],
+  ];
+  const [ci, cj] = corners.reduce((a, b) => (a[0] + a[1] < b[0] + b[1] ? a : b));
+  for (let k = k0 + 4; k < k0 + 7; k++) c.put(ci, k, cj, c.j(k % 2 ? 0x8a8d94 : 0x7a7d85, 0.05));
+  const [hx, hz] = columnToLocal(ci, cj);
+  c.box([hx, (k0 + 7) * VOXEL + 0.03, hz], [0.62 * VOXEL * 2 - 0.2, 0.06, 0.62 * VOXEL * 2 - 0.2], 0x5d5f66);
+  c.features.push({ kind: 'smoke', pos: [hx, (k0 + 7) * VOXEL + 0.08, hz], scale: 1.1 });
 }
 
 export const plains: BiomeSpec = {
-  anchor: [3, 8],
+  shape: { n: 2.1, amp: 0.9, jag: 0.03, lobes: 3, bites: 3 },
   keepOut: 1,
   clearingH: 3,
   grassy: true,
   magma: [0, 0],
+  path: PATH,
   height: (c, i, j) => {
     const n = c.noise(i, j);
-    return 3 + (n > 0.58 ? 1 : 0) + (n > 0.86 ? 1 : 0);
+    return 3 + (n > 0.62 ? 1 : 0);
   },
-  shape: (c) => {
-    for (let i = 0; i < N; i++) {
-      for (let j = 0; j < N; j++) {
-        if (isPond(i, j)) c.H[i][j] = SHORE_H - 1;
-        else if (isShore(i, j)) c.H[i][j] = SHORE_H;
+  plan: (c) => {
+    const s = st(c);
+    s.cot = null;
+    s.door = null;
+    s.pond = null;
+    s.bite = null;
+    // The cottage sits towards the back of the island (away from the iso camera) so it never hides the campfire.
+    const horiz = c.rng() < 0.5;
+    const cot = c.claim(horiz ? 4 : 3, horiz ? 3 : 4, { name: 'cottage', margin: 2, apron: 1, h: COTTAGE_H, prefer: (ci, cj) => -(ci + cj) * 0.4 - Math.hypot(ci - c.shape.cx, cj - c.shape.cz) * 0.15 });
+    s.cot = cot;
+    const rc: [number, number] = cot ? [cot.i0 + (cot.w - 1) / 2, cot.j0 + (cot.d - 1) / 2] : [c.shape.cx - 2, c.shape.cz - 2];
+    // Campfire clearing: central, a few steps in front of the cottage.
+    const anc = c.claim(3, 3, {
+      name: 'campfire clearing',
+      margin: 2,
+      apron: 1,
+      h: 3,
+      prefer: (ci, cj) => -Math.abs(Math.hypot(ci - rc[0], cj - rc[1]) - 4.6) - Math.hypot(ci - c.shape.cx, cj - c.shape.cz) * 0.25,
+    });
+    if (anc) c.setAnchor(anc.i0 + 1, anc.j0 + 1);
+    else c.setAnchor(Math.round(c.shape.cx), Math.round(c.shape.cz));
+    const [ai, aj] = c.anchor;
+    if (cot) {
+      const dx = ai - rc[0];
+      const dz = aj - rc[1];
+      const side: Side = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : dz > 0 ? 'S' : 'N';
+      const cell: [number, number] =
+        side === 'E' ? [cot.i0 + cot.w - 1, cot.j0 + Math.floor(cot.d / 2)] : side === 'W' ? [cot.i0, cot.j0 + Math.floor(cot.d / 2)] : side === 'S' ? [cot.i0 + Math.floor(cot.w / 2), cot.j0 + cot.d - 1] : [cot.i0 + Math.floor(cot.w / 2), cot.j0];
+      const [nx, nz] = NORMAL[side];
+      s.door = { side, cell, out: [cell[0] + nx, cell[1] + nz] };
+    }
+    // Sunken pond with a raised shore.
+    const pond = c.claim(3, 3, {
+      name: 'pond',
+      margin: 3,
+      apron: 2,
+      h: SHORE_H - 1,
+      prefer: (ci, cj) => Math.hypot(ci - rc[0], cj - rc[1]) * 0.3 + Math.hypot(ci - ai, cj - aj) * 0.3,
+    });
+    s.pond = pond;
+    if (pond) {
+      const cornerPick = [
+        [pond.i0, pond.j0],
+        [pond.i0 + 2, pond.j0],
+        [pond.i0, pond.j0 + 2],
+        [pond.i0 + 2, pond.j0 + 2],
+      ][Math.floor(c.rng() * 4)] as [number, number];
+      s.bite = cornerPick;
+      for (let i = pond.i0 - 1; i <= pond.i0 + pond.w; i++) {
+        for (let j = pond.j0 - 1; j <= pond.j0 + pond.d; j++) {
+          if (!c.inside(i, j) || (inRect(pond, i, j) && !(cornerPick[0] === i && cornerPick[1] === j))) continue;
+          c.H[i][j] = SHORE_H;
+          c.solid.add(cellKey(i, j));
+        }
       }
     }
-    c.flat(7, 10, FENCE_J, FENCE_J, 3);
-    c.flat(8, 8, 10, 10, 3);
+    return s.door ? [[s.door.out, [ai, aj]]] : undefined;
   },
-  top: (c, i, j) => (isPond(i, j) ? BED : c.pick(TOPS)),
+  relief: (c) => {
+    // Two gentle hills / plateaus away from the paths (1–2 voxels, stepped).
+    const spots = c.scatter(2, 5, 3, undefined, (i, j) => Math.hypot(i - c.shape.cx, j - c.shape.cz) * 0.4);
+    spots.forEach(([i, j], n) => c.hill(i, j, 1.9 + c.rng() * 0.8, n === 0 ? 2 : 1, TOPS));
+  },
+  top: (c, i, j) => (isPond(c, i, j) ? BED : c.pick(TOPS)),
   body: (c) => c.pick(DIRT),
   decorate: (c) => {
-    // Pond: translucent water voxels fill the hollow up to just below the shore.
-    for (let i = 0; i < N; i++) {
-      for (let j = 0; j < N; j++) {
-        if (isPond(i, j)) c.put(i, SHORE_H - 1, j, WATER, { water: true });
-        if (isPond(i, j) || isShore(i, j)) c.reserve(i, j);
+    const s = st(c);
+    // Pond water fills the hollow up to just below the shore.
+    if (s.pond) {
+      for (let i = s.pond.i0 - 1; i <= s.pond.i0 + s.pond.w; i++) {
+        for (let j = s.pond.j0 - 1; j <= s.pond.j0 + s.pond.d; j++) if (isPond(c, i, j)) c.put(i, SHORE_H - 1, j, WATER, { water: true });
+      }
+      // A few reeds / stones on the shore, a short fence on the near side.
+      const row: [number, number][] = [];
+      for (let i = s.pond.i0 - 1; i <= s.pond.i0 + s.pond.w; i++) {
+        const j = s.pond.j0 + s.pond.d;
+        if (c.inside(i, j) && !c.pathSet.has(cellKey(i, j)) && c.H[i][j] === SHORE_H) row.push([i, j]);
+        else if (row.length < 3) row.length = 0;
+      }
+      if (row.length >= 3) fence(c, row);
+      for (const [i, j] of [
+        [s.pond.i0 - 1, s.pond.j0 + 1],
+        [s.pond.i0 + s.pond.w, s.pond.j0],
+      ]) {
+        if (c.inside(i, j) && !c.pathSet.has(cellKey(i, j)) && c.H[i][j] === SHORE_H) rock(c, spot(c, i, j, 0.12), 0.9, 0x8a8d94);
       }
     }
-    fenceAndSign(c);
-    const { crowns, cells } = plantTrees(c);
-    const butterflies = flowerPatches(c, cells);
+    if (s.cot && s.door) cottage(c, s.cot, s.door.side, s.door.cell);
+
+    // Campfire seats.
+    const [lx, lz] = columnToLocal(c.anchor[0], c.anchor[1]);
+    const ay = c.H[Math.round(c.anchor[0])][Math.round(c.anchor[1])] * VOXEL;
+    c.box([lx - 0.78, ay + 0.1, lz + 0.1], [0.2, 0.2, 0.62], 0x6b4a2f, 0.15);
+    c.box([lx + 0.3, ay + 0.1, lz + 0.78], [0.62, 0.2, 0.2], 0x5a3d27, 0.1);
+
+    // Hanging lanterns on posts along the winding paths.
+    const lanes = [...c.paths].filter((p) => p.length > 5).sort((a, b) => b.length - a.length);
+    let lanterns = 0;
+    const lamps = new Set<string>();
+    for (let n = 0; n < lanes.length * 2 && lanterns < 3; n++) {
+      const p = lanes[n % lanes.length];
+      const [pi, pj] = p[Math.floor(p.length * (n < lanes.length ? 0.35 : 0.7))];
+      const nb = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][])
+        .map(([di, dj]) => [pi + di, pj + dj] as [number, number])
+        .find(([a, b]) => c.inside(a, b) && !c.pathSet.has(cellKey(a, b)) && !c.solid.has(cellKey(a, b)) && c.rim(a, b) >= 2 && !lamps.has(cellKey(a, b)));
+      if (!nb) continue;
+      lanternPost(c, spot(c, nb[0], nb[1], 0.04), Math.atan2(pi - nb[0], pj - nb[1]));
+      c.reserve(nb[0], nb[1]);
+      lamps.add(cellKey(nb[0], nb[1]));
+      lanterns++;
+    }
+
+    // Varied trees: round, tall, bushy, birch and the classic oaks; kept clear of the cottage and the clearing.
+    const crowns: Vec3[] = [];
+    const planted: [number, number][] = [];
+    // Never plant in front of the cottage (towards the iso camera at +x +z) – it would hide the door and windows.
+    const cc: [number, number] = s.cot ? [s.cot.i0 + (s.cot.w - 1) / 2, s.cot.j0 + (s.cot.d - 1) / 2] : [0, 0];
+    const hides = (i: number, j: number) => !!s.cot && i + j - (cc[0] + cc[1]) > -1 && Math.abs(i - j - (cc[0] - cc[1])) < 3.6 && Math.hypot(i - cc[0], j - cc[1]) < 8;
+    const ok = (i: number, j: number) => (!s.cot || (rectDist(s.cot, i, j) >= 3 && !hides(i, j))) && !planted.some(([a, b]) => Math.max(Math.abs(a - i), Math.abs(b - j)) < 3);
+    const makers: ((i: number, j: number) => Vec3)[] = [
+      (i, j) => oak(c, i, j, 4 + (c.rng() < 0.5 ? 1 : 0), 2),
+      (i, j) => roundTree(c, i, j),
+      (i, j) => tallTree(c, i, j),
+      (i, j) => birch(c, i, j),
+      (i, j) => bushyTree(c, i, j),
+      (i, j) => birch(c, i, j),
+      (i, j) => oak(c, i, j, 2 + (c.rng() < 0.5 ? 1 : 0), 1),
+      (i, j) => roundTree(c, i, j),
+    ];
+    for (const make of makers) {
+      const cand = c.freeCells(2, ok).sort((a, b) => c.rim(a[0], a[1]) - c.rim(b[0], b[1]) + (c.rng() - 0.5) * 3)[0];
+      if (!cand) break;
+      planted.push(cand);
+      crowns.push(make(cand[0], cand[1]));
+    }
+
+    // Understorey: bushes, mushrooms, rocks and flower patches.
+    for (const [i, j] of c.scatter(6, 2, 1)) {
+      bush(c, spot(c, i, j, 0.15), 0.9 + c.rng() * 0.4);
+      c.reserve(i, j);
+    }
+    for (const [i, j] of c.scatter(4, 3, 1)) {
+      mushrooms(c, spot(c, i, j, 0.1), 2 + Math.floor(c.rng() * 3));
+      c.reserve(i, j);
+    }
+    for (const [i, j] of c.scatter(2, 3, 1)) {
+      rock(c, spot(c, i, j, 0.12), 0.8 + c.rng() * 0.5);
+      c.reserve(i, j);
+    }
+    const butterflies: Vec3[] = [];
+    for (const [si, sj] of c.scatter(4, 4, 1)) {
+      const [px, pz] = columnToLocal(si, sj);
+      butterflies.push([px, c.H[si][sj] * VOXEL, pz]);
+      const count = 8 + Math.floor(c.rng() * 5);
+      for (let n = 0; n < count; n++) {
+        const i = Math.round(si + (c.rng() - 0.5) * 3.4);
+        const j = Math.round(sj + (c.rng() - 0.5) * 3.4);
+        if (c.blocked(i, j) || c.rim(i, j) < 1) continue;
+        const [x, z] = columnToLocal(i, j);
+        const sz = 0.15 + c.rng() * 0.05;
+        c.box([x + (c.rng() - 0.5) * 0.36, c.H[i][j] * VOXEL + sz / 2, z + (c.rng() - 0.5) * 0.36], sz, c.pick(FLOWERS), c.rng() * 1.5);
+      }
+    }
     c.features.push({ kind: 'critters', butterflies, fireflies: crowns });
   },
 };

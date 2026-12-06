@@ -47,9 +47,10 @@ Requires Node `^20.19` or `>=22.12` (a Vite 8 requirement).
 | Field | Type | Notes |
 | --- | --- | --- |
 | `id` | string | Unique. Also seeds the procedural terrain, so the same id always looks the same. |
-| `grid` | `[x, z]` | Integer grid cell. Any integers, including negative. Each cell is one 6×6 chunk (12×12 voxel columns); keep cells unique. Chunks on orthogonally adjacent cells are joined by a rope bridge automatically. |
+| `grid` | `[x, z]` | Integer grid cell. Any integers, including negative. Each cell holds one chunk of up to 7×7 world units (14×14 voxel columns; the island itself is an organic shape inside that box); keep cells unique. Chunks on orthogonally adjacent cells are joined by a rope bridge or floating stepping stones automatically. |
 | `biome` | see below | Terrain style. |
 | `prop` | see below | Optional small object standing on the chunk. |
+| `elevation` | number | Optional island height above the base plane, in world units (may be negative). Default per biome (beacon +1.5, mountain +0.6, library +0.25, plains 0, workshop −0.5) plus a small hashed jitter (±0.2); an explicit value is used as given. |
 | `title` | string | Shown on hover and in the drawer. |
 | `category` | `about` `project` `experience` `contact` `milestone` | Colour-coded badge. The Projects list shows `project`, `experience` and `milestone`. |
 | `date` | `"YYYY-MM"` or `"YYYY-MM-DD"` | Optional. Powers the Timeline (newest first) and the "Latest" toast (the newest dated chunk). Undated chunks go under "Always here". |
@@ -61,21 +62,26 @@ Requires Node `^20.19` or `>=22.12` (a Vite 8 requirement).
 
 In development the console warns about duplicate ids, duplicate grid cells and unknown biomes.
 
-### Chunks, landings and bridges
+### Chunks, shape masks, elevation and links
 
-A chunk is **12 × 12 voxel columns** (`COLUMNS`, voxel = 0.5 → **6 × 6 world units**) with `CHUNK_GAP = 1.5` between neighbouring footprints. Every chunk gets four flat 2-wide *landing pads* (surface height `LANDING_H`) at the middle of each edge, and for every pair of orthogonally adjacent grid cells that both hold a chunk (`bridgeLinks` in `loadChunks.ts`, derived from the data) one rope-and-plank bridge spans the gap. All bridges share two instanced meshes; each plank is re-placed every frame between the two endpoint chunks' live vertical offsets (`chunkOffsets` in `motion.ts`: load-in rise + bob + hover lift) with a small sag, so the bridges flex as the islands bob out of phase.
+A chunk is a **14 × 14 voxel box** (`COLUMNS`, voxel = 0.5 → **7 × 7 world units**) placed on a grid with `CHUNK_GAP = 2` between neighbouring boxes (`CHUNK_PITCH` = 9). It is *not* a square slab:
 
-Below the surface every island has a tapered, stepped, off-centre rock underside (dirt → stone → dark rock, up to `UNDERSIDE_DEPTH` voxels deep at the tip) with exposed coal / iron / copper / gold on the outer shell, a few magma pockets, and hanging vines (green on grassy biomes) or roots. Tallest allowed column: `SURFACE_MAX` voxels (a dev-mode warning fires if a biome exceeds it); camera framing, clouds, birds, motes and debris are all derived from these constants and the generated chunks.
+- **Shape mask** (`biomes/shape.ts`). Every island gets a deterministic organic footprint seeded from its id + biome: a noise-perturbed superellipse whose radius per angle is `base × (0.7 … 1.0)` plus 2–3 octaves of angular noise, a random centre offset (±1 column), jutting lobes, bites and carved corners, and per-biome character (`ShapeStyle`: rounder plains, jagged mountains, a rectangular terrace on the workshop …). The mask is smoothed (no 1-cell spikes or pinholes), kept connected (flood fill, largest component) and always contains the landing pads of its links (a short peninsula is grown towards a landing if the rim is too far away). Adding a neighbour later reshapes that edge, which is fine.
+- **Cliffs.** The surface height falls off towards the rim in 1–2 voxel ledges along some stretches (noise-selected) and stays sheer along others. The rocky underside (dirt → stone → dark rock, up to `UNDERSIDE_DEPTH` voxels) follows the distance to the rim plus an off-centre tip and two secondary spikes, with exposed ore, magma pockets and hanging vines / roots on the shell. Overhangs (ledges past the rim with open air below) are just voxels – the face-culling mesher needs no special case.
+- **Elevation + jitter** (`chunkOrigin` in `loadChunks.ts`). Each chunk's origin is `grid × pitch` plus a hashed xz jitter of up to ±0.35 and its elevation (see the field table), so the grid never reads as a lattice. `src/components/scene/layout.ts` exports `chunkLayout(chunk)` (world origin, elevation, tight xz bounds of everything solid, convex hull, top / bottom y) and `sceneExtents()`; hit boxes, outlines, tooltips, focus framing, camera fit and Y range, pan clamps, shadow bounds, cloud altitudes and bird altitude all use it.
+- **Landings and links** (`bridgeLinks` in `loadChunks.ts`, derived from the data). Every pair of orthogonally adjacent cells that both hold a chunk gets one link. The landing position along the shared edge is picked from the sorted pair key – independently on each side, off-centre – so links are angled in plan. A chunk carves a landing (flat 2-wide pad at `LANDING_H`, a clear forecourt and a winding path 1 voxel lower than its surroundings that leads to the prop clearing) **only on sides that have a neighbour**. A link is a *rope bridge* (planks along the 3D segment between the two landings, catenary sag, rope posts and rails) or, when the elevation difference is above ~1 world unit or the pair hash says so (~1 in 3), 4–6 floating *stepping stones* (stone / grass-topped blocks arcing between the landings, each with its own bob). All links share **three** instanced meshes and follow both chunks' live offsets every frame (`chunkOffsets` in `motion.ts`: load-in rise + bob + hover lift).
 
 ### Biomes
 
+Every biome builds multi-tier terrain (1–3 hills / plateaus, ledges, a recessed winding path from each landing to the prop clearing) and dense sub-voxel detail that sits flush on the height map.
+
 | Biome | Look |
 | --- | --- |
-| `plains` | Grass, tall oaks and birches, a sunken pond with shimmering water, flowers, a fence and a signpost; butterflies by day, fireflies by night |
-| `workshop` | Sandstone terraces, a stone furnace with a flickering glowing mouth and a smoking brick chimney, workbench, crates, cacti |
-| `library` | Mossy cobblestone courtyard, three bookshelves, a lectern with a floating, turning open book, a lantern, pines around; butterflies / fireflies |
-| `beacon` | A stepped monument (iron tier → stone tier → glass-bright beacon block) with four lamp pillars; a light beam (faint by day, strong at night) with rising motes and a cyan point light |
-| `mountain` | Stacked dark strata, a crater lake of lava, a lava stream that runs down the slope, over the cliff and the underside and ends in a drip; glowing ore on the cliffs, embers |
+| `plains` | Cozy plank cottage (log corners, stepped roof, door, warm emissive windows, chimney smoke), cobble / dirt path, round / tall / bushy / birch trees, bushes, mushrooms, flower patches, a sunken pond with a short fence, hanging lanterns, campfire clearing; butterflies by day, fireflies by night |
+| `workshop` | Open-air timber shelter (4 posts, sloped plank roof) over a furnace with a glowing mouth, chimney, smoke and drifting embers and the anvil; stacked barrels (iron bands) and crates, workbench, a minecart track ending in a cart with an ore pile, sandstone terraces, cacti |
+| `library` | Terraced stone garden (retaining walls, planters), ruined archway and mossy pillars of broken heights, bookshelves with book piles, glowing rune plates / stones (slow pulse), lanterns, lectern with a floating, turning open book, pines; butterflies / fireflies |
+| `beacon` | Stepped monument (iron tier → stone tier → glass-bright beacon block, four lamp pillars) inside a broken, weathered, mossy ring wall; stone braziers with flickering flames; cyan crystal clusters on the rock, the cliff sides and the underside; light beam (faint by day, strong at night) with rising motes and a cyan point light |
+| `mountain` | Jagged, asymmetric basalt spires with strata and pale caps, a lava pool and a lava stream that runs over the cliff and the underside, glowing magma cracks down the cliff faces, dark-stone overhangs |
 
 ### Props
 
@@ -93,11 +99,14 @@ Biomes emit a typed list of **features**; small components render them (`src/com
 | `furnaceGlow` | Flickering emissive furnace mouth + warm point light (scaled by night) |
 | `lantern`, `campfire`, `anvilGlow`, `trophy` | Animated parts of the props |
 | `critters` | Butterflies over flower patches by day, fireflies above the treetops at night |
+| `glows` | Soft additive glow sprites (lanterns, windows, braziers, rune plates, crystals): ONE `Points` per chunk, flicker / pulse, no real lights |
+| `flames` | Flickering emissive flame cubes for braziers (ONE instanced mesh) |
+| `embers` | Sparse warm embers drifting up from a list of sources (the forge chimney); reuses `LavaEmbers` |
 
 ### Add a biome
 
-1. Add the name to the `Biome` union in `src/types/chunk.ts`.
-2. Add one `BiomeSpec` (`src/components/scene/biomes/<name>.ts`: heights, top/body colours, `decorate`) and register it in `BIOME_SPECS` (`biomes/index.ts`). `decorate` gets a context with the voxel grid, the column height map, `box()` for small decorations, `reserve()` for cells to keep free and `features`.
+1. Add the name to the `Biome` union in `src/types/chunk.ts` (and a default elevation in `loadChunks.ts`).
+2. Add one `BiomeSpec` (`src/components/scene/biomes/<name>.ts`) and register it in `BIOME_SPECS` (`biomes/index.ts`): a `ShapeStyle` for the footprint mask, base `height`, `top` / `body` colours, a `plan(c)` hook that claims structures and the prop clearing (`c.claim(w, d, …)` finds, flattens and reserves a free rectangle inside the mask; call `c.setAnchor`), an optional `relief(c)` hook (hills, terraces: `c.hill`) and `decorate(c)` for trees, structures and features. The generator then routes the paths (`c.route`), applies the cliff ledges, paints the terrain and builds the underside. `Ctx` also offers `box` (static sub-voxel box), `lit` (emissive box), `glow` (glow sprite), `scatter` / `freeCells` (free columns), `put` (voxel) and `features`. `biomes/decor.ts` has ready-made bushes, mushrooms, barrels, crates, lantern posts, planters, rune plates, crystals and braziers.
 
 ### Add a feature
 
@@ -134,8 +143,9 @@ Drop your PDF at `public/resume.pdf`. The starter data already points `links.res
 
 ## Notes
 
-- **Controls:** left-drag / one finger rotates (azimuth only; the tilt is clamped to ±7° around the iso angle), right-drag / two fingers pans (clamped to the world), scroll / pinch zooms. The map auto-rotates slowly and eases to a stop while you interact, hover a chunk, have a chunk or list open, or the tab is hidden.
-- **Idle motion** (island bob, bridge flex, debris tumble, two cloud bands, birds, butterflies / fireflies, smoke, vine sway, water shimmer, floating book, motes, beam pulse, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
+- **Controls:** left-drag / one finger rotates (azimuth only; the tilt is clamped to ±7° around the iso angle), right-drag / two fingers pans (clamped to the world, wider when zoomed out), scroll / pinch zooms (down to 0.32× the fit zoom, which reveals the sea of clouds). The map auto-rotates slowly and eases to a stop while you interact, hover a chunk, have a chunk or list open, or the tab is hidden.
+- **Clouds** (`Clouds.tsx`): one wind direction, three bands drifting over an area ≈ 3.75× the world radius around the archipelago – a *near* band of ~12 multi-tier voxel clouds just above the tallest surface (focus veil, thins when zoomed far in), a *high* band and a *low* band (≈ 34 large, flat, feathered, blue-tinted clouds well above / well below the islands; the low one is the sea of clouds under the islands). The outer bands are ≈ 15 % opaque at the fit zoom and fade to full as you zoom out (`camera.zoom / cameraFit`). Every cloud spawns past the upwind edge (fading in), drifts at its own speed, fades out near the downwind edge and respawns with a fresh seeded lateral offset / altitude / scale / shape – an endless loop with no pops. Each band is drawn with one `InstancedMesh` per shape variant (per-instance opacity + tint attributes in a small shader). Altitudes are derived from the real chunk extents (`skyLayers.ts`), so clouds and birds clear every island whatever the data is.
+- **Idle motion** (island bob, bridge / stepping-stone flex, debris tumble, three cloud bands, birds, butterflies / fireflies, smoke, vine sway, water shimmer, floating book, motes, beam pulse, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
 - `prefers-reduced-motion` is respected (live, no reload): no load-in rise, bob, auto-rotate, drift, pulses, embers, flicker, birds, butterflies, smoke, vine sway or water shimmer (everything stays visible, just still); camera moves snap and day/night switches instantly. User-initiated orbit/zoom still works.
-- Rendering budget: grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more. The default five-chunk world renders in ≈ 60 draw calls and ≈ 30k triangles including the shadow pass. Campfires, lanterns, the furnace and beacons each add a point light, so avoid dozens of them.
+- Rendering budget: grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more. The default five-chunk world renders in ≈ 82 draw calls and ≈ 63k triangles including the shadow pass (each chunk adds ≈ 14 calls). Only the campfire, the standing lantern(s), the furnace and the beacon add real point lights (≤ 6 in the whole scene); extra lanterns, windows, braziers, rune plates and crystals are emissive voxels / boxes plus a cheap additive glow sprite, never lights – keep it that way.
 - If WebGL is unavailable the app skips the canvas and opens the Projects list.

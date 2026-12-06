@@ -83,3 +83,20 @@ export function pine(c: Ctx, ti: number, tj: number, tall: boolean): Vec3 {
   }
   return crown(ti, tj, c.grid.top(ti, tj) - 1);
 }
+
+/** Generic stacked-layer canopy: `layers` are leaf-layer half-sizes from the first leaf layer upwards. */
+function layered(c: Ctx, ti: number, tj: number, trunk: number, layers: number[], palette: readonly number[], trunkColor: number, cornerDrop: number): Vec3 {
+  const h = c.H[ti][tj];
+  for (let k = 0; k < trunk; k++) c.grid.set(ti, h + k, tj, c.j(trunkColor, 0.06));
+  c.reserve(ti, tj);
+  const base = h + trunk;
+  layers.forEach((r, n) => leafLayer(c, ti, tj, base + n, r, palette, r === 0 ? 0 : cornerDrop, n === 0 ? 0.12 : 0.06));
+  return crown(ti, tj, c.grid.top(ti, tj) - 1);
+}
+
+/** Round, full canopy on a short trunk. */
+export const roundTree = (c: Ctx, ti: number, tj: number) => layered(c, ti, tj, 2 + (c.rng() < 0.5 ? 1 : 0), [1, 2, 2, 1, 0], LEAF, 0x6b4a2f, 1);
+/** Tall, slender poplar-like tree. */
+export const tallTree = (c: Ctx, ti: number, tj: number) => layered(c, ti, tj, 5 + (c.rng() < 0.5 ? 1 : 0), [1, 1, 1, 0], LEAF, 0x5e4630, 0.5);
+/** Low, bushy broad-leaf tree. */
+export const bushyTree = (c: Ctx, ti: number, tj: number) => layered(c, ti, tj, 1, [2, 2, 1], LEAF, 0x6b4a2f, 1);

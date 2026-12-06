@@ -14,45 +14,37 @@ const ORE_GOLD = 0xe6b422;
 const ORES = new Set([ORE_COAL, ORE_IRON, ORE_COPPER, ORE_GOLD]);
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-const half = (N - 1) / 2;
 
 /**
- * Tapered, stepped floating-island underside. Depth per column follows a cone around a per-chunk off-centre
- * point (anisotropic, with an angular wobble and two secondary spikes) so every island narrows into its own rocky
- * point: ≈1 voxel at the rim, up to UNDERSIDE_DEPTH at the tip. Layered dirt → stone → dark rock.
- * Returns the depth (voxels below k = 0) of every column.
+ * Tapered, stepped floating-island underside that follows the footprint mask: depth grows with the distance from
+ * the rim (≈1 voxel at the cliff foot, deepest inside), plus an off-centre rocky tip and a couple of secondary
+ * spikes. Layered dirt → stone → dark rock. Returns the depth (voxels below k = 0) of every column (0 outside).
  */
 export function buildUnderside(c: Ctx): number[][] {
-  const { rng, noise, grid } = c;
-  const cx = (rng() - 0.5) * 2.6;
-  const cz = (rng() - 0.5) * 2.6;
-  const ax = 0.88 + rng() * 0.26;
-  const az = 0.88 + rng() * 0.26;
-  const p1 = rng() * Math.PI * 2;
-  const p2 = rng() * Math.PI * 2;
-  const R = 6.2;
+  const { rng, noise, grid, shape } = c;
   const D = UNDERSIDE_DEPTH - 1;
-  const spikes = Array.from({ length: 2 }, () => ({
-    i: half + (rng() - 0.5) * 6.5,
-    j: half + (rng() - 0.5) * 6.5,
-    d: 5 + rng() * 4,
-    r: 2.2 + rng() * 1.3,
-  }));
+  const scale = clamp(shape.maxDist / 5.2, 0.72, 1.12);
+  // The deepest mask cell, nudged off-centre: the main tip.
+  let best = { i: shape.cx, j: shape.cz, d: -1 };
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) if (shape.dist[i + j * N] > best.d) best = { i, j, d: shape.dist[i + j * N] };
+  const tipI = best.i + (rng() - 0.5) * 2.4;
+  const tipJ = best.j + (rng() - 0.5) * 2.4;
+  const tip = { i: tipI, j: tipJ, d: 3 + rng() * 2.5, r: 3.2 + rng() * 1.2 };
+  const spikes = Array.from({ length: 2 }, () => {
+    const cells = c.freeCells(3);
+    const [si, sj] = cells.length ? cells[Math.floor(rng() * cells.length)] : [best.i, best.j];
+    return { i: si, j: sj, d: 4 + rng() * 4, r: 1.8 + rng() * 1.4 };
+  });
 
-  const depth: number[][] = Array.from({ length: N }, () => new Array<number>(N).fill(1));
+  const depth: number[][] = Array.from({ length: N }, () => new Array<number>(N).fill(0));
   let maxD = 1;
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < N; j++) {
-      const dx = (i - half - cx) * ax;
-      const dz = (j - half - cz) * az;
-      const ang = Math.atan2(dz, dx);
-      const rho = (Math.hypot(dx, dz) / R) * (1 + 0.12 * Math.sin(ang * 3 + p1) + 0.07 * Math.sin(ang * 5 + p2));
-      const base = Math.pow(1 - clamp(rho, 0, 1), 1.3);
-      let d = D * base + (noise(i, j) - 0.5) * 3.2 * (0.25 + base);
-      for (const s of spikes) {
-        const sd = s.d * Math.pow(1 - clamp(Math.hypot(i - s.i, j - s.j) / s.r, 0, 1), 1.25);
-        d = Math.max(d, sd);
-      }
+      if (!c.inside(i, j)) continue;
+      const dn = clamp((shape.dist[i + j * N] - 1) / Math.max(1, shape.maxDist - 1), 0, 1);
+      let d = 1 + D * scale * Math.pow(dn, 1.25) * 0.82 + (noise(i, j) - 0.5) * 3.2 * (0.25 + dn);
+      d += tip.d * Math.pow(1 - clamp(Math.hypot(i - tip.i, j - tip.j) / tip.r, 0, 1), 1.25);
+      for (const s of spikes) d = Math.max(d, 1 + s.d * Math.pow(1 - clamp(Math.hypot(i - s.i, j - s.j) / s.r, 0, 1), 1.25));
       depth[i][j] = clamp(Math.round(d), 1, UNDERSIDE_DEPTH);
       maxD = Math.max(maxD, depth[i][j]);
     }
@@ -61,6 +53,7 @@ export function buildUnderside(c: Ctx): number[][] {
   for (let i = 0; i < N; i++) {
     for (let j = 0; j < N; j++) {
       const dep = depth[i][j];
+      if (dep === 0) continue;
       const dirtLayers = 2 + (rng() < 0.4 ? 1 : 0);
       for (let l = 1; l <= dep; l++) {
         const fromBottom = dep - l;
@@ -163,7 +156,7 @@ export function addVines(c: Ctx, spec: BiomeSpec): VineStrand[] {
       }
     }
   }
-  const rim = (i: number, j: number) => i === 0 || j === 0 || i === N - 1 || j === N - 1;
+  const rim = (i: number, j: number) => c.rim(i, j) <= 2;
   // Rim columns first (strands there read best from the iso camera), then anything on the underside.
   const ordered = [
     ...shuffled(cand.filter(([i, , j]) => rim(i, j)), c.rng),

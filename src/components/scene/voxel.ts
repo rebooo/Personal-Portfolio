@@ -1,7 +1,9 @@
 import { COLUMNS, SURFACE_MAX, UNDERSIDE_DEPTH, VOXEL } from '../../data/loadChunks';
+import { hashString, mulberry32, type Rng } from '../../data/hash';
+
+export { hashString, mulberry32, type Rng };
 
 export type Vec3 = [number, number, number];
-export type Rng = () => number;
 
 /**
  * A small lit box in chunk-local space (centre `p`, size `s`, optional yaw about its own centre). Everything that
@@ -13,6 +15,22 @@ export interface DecorBox {
   s: Vec3;
   c: number;
   rotY?: number;
+  /** Optional tilt about the box's own x / z axes (applied before the yaw) – crystals, sloped roofs, leaning planks. */
+  rotX?: number;
+  rotZ?: number;
+}
+
+/** A soft additive glow billboard (lanterns, windows, braziers, runes, crystals): chunk-local position, tint and size. */
+export interface GlowSprite {
+  p: Vec3;
+  color: number;
+  /** World-unit diameter. */
+  size: number;
+  /** 0 = warm flicker, 1 = slow pulse, 2 = steady. */
+  mode: 0 | 1 | 2;
+  /** Brightness by day relative to night (0 = night only, 1 = same). */
+  day: number;
+  phase: number;
 }
 
 /** One hanging vine / root strand (chunk-local): `segs` boxes of ~0.5 each hanging from (x, y, z). */
@@ -47,13 +65,30 @@ export type Feature =
   /** Hovering, slowly turning gold cup; `pos` = pedestal foot. */
   | { kind: 'trophy'; pos: Vec3 }
   /** Day butterflies around `butterflies` (flower patches) and night fireflies around `fireflies` (tree tops). */
-  | { kind: 'critters'; butterflies: Vec3[]; fireflies: Vec3[] };
+  | { kind: 'critters'; butterflies: Vec3[]; fireflies: Vec3[] }
+  /** Soft additive glow sprites (ONE Points per chunk): lanterns, windows, braziers, rune plates, crystals. */
+  | { kind: 'glows'; items: GlowSprite[] }
+  /** Flickering emissive flame cubes (brazier bowls): `sites` = centre of each flame base. */
+  | { kind: 'flames'; sites: Vec3[] }
+  /** Sparse warm embers drifting up from `sources` (forge). */
+  | { kind: 'embers'; sources: Vec3[] };
 
 export type FeatureKind = Feature['kind'];
+
+/** Where one landing pad sits on a chunk (chunk-local deck-end point + outward direction). */
+export interface LandingInfo {
+  link: number;
+  x: number;
+  z: number;
+  nx: number;
+  nz: number;
+}
 
 export interface ChunkData {
   grid: VoxelGrid;
   decor: DecorBox[];
+  /** Small emissive boxes (lantern glass, windows, runes, crystals, flames): ONE unlit geometry per chunk. */
+  glowDecor: DecorBox[];
   features: Feature[];
   vines: VineStrand[];
   /** Surface spot (chunk-local) where the `prop` from chunks.json sits. */
@@ -68,29 +103,14 @@ export interface ChunkData {
   lavaSurface: Vec3[];
   /** Low points of the underside (chunk-local) the floating debris gathers around. */
   tips: Vec3[];
-}
-
-/** FNV-style string hash -> 32-bit seed. */
-export function hashString(str: string): number {
-  let h = 1779033703 ^ str.length;
-  for (let i = 0; i < str.length; i++) {
-    h = Math.imul(h ^ str.charCodeAt(i), 3432918353);
-    h = (h << 13) | (h >>> 19);
-  }
-  h = Math.imul(h ^ (h >>> 16), 2246822507);
-  h = Math.imul(h ^ (h >>> 13), 3266489909);
-  return (h ^ (h >>> 16)) >>> 0;
-}
-
-export function mulberry32(seed: number): Rng {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  /** Footprint mask (column i + j * COLUMNS); 1 = island column (before overhangs). */
+  mask: Uint8Array;
+  /** Tight chunk-local xz bounds of everything solid (incl. overhangs) – hit box, outline and focus framing. */
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Convex hull of the occupied columns' corners (chunk-local xz) – camera fit. */
+  hull: [number, number][];
+  /** Where each landing's deck ends (chunk-local), indexed like the chunk's landings. */
+  landings: LandingInfo[];
 }
 
 /** Multiply an 0xRRGGBB colour by a brightness factor. */

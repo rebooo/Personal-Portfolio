@@ -1,15 +1,16 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { SURFACE_MAX, UNDERSIDE_DEPTH, VOXEL, worldBox } from '../../data/loadChunks';
+import { worldBox } from '../../data/loadChunks';
+import { sceneExtents } from './layout';
 import { nightFactor } from '../../state/useWorldStore';
 import { motionScale, sceneTime } from './motion';
 import { mulberry32 } from './voxel';
 
 const COUNT = 64;
 /** Vertical volume: from below the deepest underside tips to a little above the tallest surface. */
-const Y_LO = -UNDERSIDE_DEPTH * VOXEL - 0.5;
-const Y_HI = SURFACE_MAX * VOXEL + 1.5;
+const Y_LO = sceneExtents().bottom - 0.5;
+const Y_HI = sceneExtents().top + 1.5;
 
 const VERT = /* glsl */ `
 attribute vec4 aRnd;   // x: phase, y: speed, z: night-visibility, w: size

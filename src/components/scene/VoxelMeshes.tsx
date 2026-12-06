@@ -43,7 +43,34 @@ const glowMaterial = (() => {
         `#include <color_fragment>
         // Orange / red lava only (not the cyan beacon block or the warm lamp caps): red dominates, green stays low.
         float isLava = step(diffuseColor.b + 0.02, diffuseColor.r) * step(diffuseColor.g, diffuseColor.r * 0.58);
-        diffuseColor.rgb *= 1.0 + isLava * uAmp * sin(uTime * ${PULSE_SPEED.toFixed(2)} + vPhase);`,
+        diffuseColor.rgb *= 1.0 + isLava * uAmp * sin(uTime * ${PULSE_SPEED.toFixed(2)} + vPhase);
+        // Cool glow (beacon block, crystals) breathes a little too.
+        float isCool = step(diffuseColor.r + 0.08, diffuseColor.b);
+        diffuseColor.rgb *= 1.0 + isCool * uAmp * 0.8 * sin(uTime * 1.15 + vPhase);`,
+      );
+  };
+  return m;
+})();
+
+/**
+ * Emissive sub-voxel boxes (lantern glass, windows, rune glyphs, crystals): unlit, brighter at night. Cool (cyan / violet)
+ * colours additionally breathe slowly, so rune plates and crystals pulse; the phase follows the world position.
+ */
+const glowDecorMaterial = (() => {
+  const m = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.uTime = glowUniforms.uTime;
+    shader.uniforms.uAmp = glowUniforms.uAmp;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vPhase;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 wp = modelMatrix * vec4(position, 1.0);\nvPhase = wp.x * 0.9 + wp.z * 0.7 + wp.y * 0.4;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uAmp;\nvarying float vPhase;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float isCool = step(diffuseColor.r + 0.08, diffuseColor.b);
+        diffuseColor.rgb *= 1.0 + isCool * uAmp * 1.6 * sin(uTime * 1.15 + vPhase);`,
       );
   };
   return m;
@@ -100,6 +127,14 @@ export function GlowMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
     glowUniforms.uAmp.value = PULSE_AMP * motionScale.current;
   });
   return <mesh geometry={geometry} material={glowMaterial} frustumCulled={false} raycast={() => null} />;
+}
+
+/** Emissive sub-voxel boxes of a chunk: ONE draw call. */
+export function GlowDecorMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
+  useFrame(() => {
+    glowDecorMaterial.color.setScalar(0.95 + 0.5 * nightFactor.current);
+  });
+  return <mesh geometry={geometry} material={glowDecorMaterial} frustumCulled={false} raycast={() => null} />;
 }
 
 /** Translucent water voxels of a chunk: ONE draw call. */

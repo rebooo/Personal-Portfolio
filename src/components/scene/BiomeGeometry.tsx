@@ -4,7 +4,7 @@ import { generateChunk } from './biomes';
 import { Features } from './features';
 import { LavaEmbers } from './LavaEmbers';
 import { boxesGeometry, meshGrid } from './mesher';
-import { DecorMesh, GlowMesh, SolidMesh, WaterMesh, useDisposeGeometries } from './VoxelMeshes';
+import { DecorMesh, GlowDecorMesh, GlowMesh, SolidMesh, WaterMesh, useDisposeGeometries } from './VoxelMeshes';
 import { Vines, vinesGeometry } from './Vines';
 
 /**
@@ -15,13 +15,15 @@ export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
   const data = useMemo(() => generateChunk(chunk), [chunk]);
   const meshed = useMemo(() => meshGrid(data.grid), [data]);
   const decor = useMemo(() => boxesGeometry(data.decor), [data]);
+  const glowDecor = useMemo(() => boxesGeometry(data.glowDecor), [data]);
   const vines = useMemo(() => vinesGeometry(data.vines), [data]);
-  useDisposeGeometries([meshed.solid, meshed.glow, meshed.water, decor, vines]);
+  useDisposeGeometries([meshed.solid, meshed.glow, meshed.water, decor, glowDecor, vines]);
 
   return (
     <group>
       {meshed.solid && <SolidMesh geometry={meshed.solid} />}
       {decor && <DecorMesh geometry={decor} />}
+      {glowDecor && <GlowDecorMesh geometry={glowDecor} />}
       {meshed.glow && <GlowMesh geometry={meshed.glow} />}
       {meshed.water && <WaterMesh geometry={meshed.water} />}
       {vines && <Vines geometry={vines} />}

@@ -17,6 +17,11 @@ export interface Chunk {
   grid: [number, number];
   biome: Biome;
   prop?: Prop;
+  /**
+   * Optional island height above the base plane, in world units (may be negative). Default per biome
+   * (beacon +1.5, mountain +0.6, library +0.25, plains 0, workshop −0.5) plus a small hashed jitter (±0.2).
+   */
+  elevation?: number;
   title: string;
   category: Category;
   /** "YYYY-MM" or "YYYY-MM-DD" */

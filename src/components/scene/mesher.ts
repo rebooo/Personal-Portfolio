@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { COLUMNS, VOXEL } from '../../data/loadChunks';
-import { CELL_EMPTY, CELL_GLOW, CELL_SOLID, CELL_WATER, KMAX, KMIN, type DecorBox, type VoxelGrid } from './voxel';
+import { CELL_EMPTY, CELL_GLOW, CELL_SOLID, CELL_WATER, KMAX, KMIN, type DecorBox, type Vec3, type VoxelGrid } from './voxel';
 
 interface FaceDef {
   n: [number, number, number];
@@ -169,16 +169,29 @@ export function boxesGeometry(boxes: readonly DecorBox[], extras?: readonly [num
     const [r, g, b] = linearRGB(bx.c);
     const cos = Math.cos(bx.rotY ?? 0);
     const sin = Math.sin(bx.rotY ?? 0);
+    const cxr = Math.cos(bx.rotX ?? 0);
+    const sxr = Math.sin(bx.rotX ?? 0);
+    const czr = Math.cos(bx.rotZ ?? 0);
+    const szr = Math.sin(bx.rotZ ?? 0);
+    // Tilt about x, then z (box-local), then yaw about y: x' = x cos + z sin, z' = -x sin + z cos.
+    const xf = (x: number, y: number, z: number): Vec3 => {
+      const y1 = y * cxr - z * sxr;
+      const z1 = y * sxr + z * cxr;
+      const x2 = x * czr - y1 * szr;
+      const y2 = x * szr + y1 * czr;
+      return [x2 * cos + z1 * sin, y2, -x2 * sin + z1 * cos];
+    };
     for (const f of FACES) {
+      const n = xf(f.n[0], f.n[1], f.n[2]);
       for (let c = 0; c < 4; c++) {
         const a = CORNERS[c][0] - 0.5;
         const bb = CORNERS[c][1] - 0.5;
         const lx = (f.n[0] * 0.5 + a * f.u[0] + bb * f.v[0]) * bx.s[0];
         const ly = (f.n[1] * 0.5 + a * f.u[1] + bb * f.v[1]) * bx.s[1];
         const lz = (f.n[2] * 0.5 + a * f.u[2] + bb * f.v[2]) * bx.s[2];
-        // yaw: x' = x cos + z sin, z' = -x sin + z cos
-        pos.push(bx.p[0] + lx * cos + lz * sin, bx.p[1] + ly, bx.p[2] - lx * sin + lz * cos);
-        nor.push(f.n[0] * cos + f.n[2] * sin, f.n[1], -f.n[0] * sin + f.n[2] * cos);
+        const q = xf(lx, ly, lz);
+        pos.push(bx.p[0] + q[0], bx.p[1] + q[1], bx.p[2] + q[2]);
+        nor.push(n[0], n[1], n[2]);
         col.push(r, g, b);
         if (extras) sway.push(extras[bi][0], extras[bi][1]);
       }

@@ -87,6 +87,52 @@ export function LanternGlow({ pos }: { pos: Vec3 }) {
   );
 }
 
+// ── Brazier flames ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Two flickering flame cubes per brazier (ONE instanced mesh for all of a chunk's braziers). */
+export function BrazierFlames({ sites }: { sites: Vec3[] }) {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const mat = useRef<THREE.MeshBasicMaterial>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const count = sites.length * 2;
+
+  useLayoutEffect(() => {
+    const m = mesh.current;
+    if (!m) return;
+    const col = new THREE.Color();
+    for (let i = 0; i < count; i++) m.setColorAt(i, col.set(i % 2 ? '#ffd27a' : '#ff7a22'));
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  }, [count]);
+
+  useFrame(() => {
+    const m = mesh.current;
+    if (!m) return;
+    const t = sceneTime.current;
+    const ms = motionScale.current;
+    for (let s = 0; s < sites.length; s++) {
+      const p = sites[s];
+      for (let q = 0; q < 2; q++) {
+        const ph = s * 1.9 + q * 2.3;
+        const f = 1 + 0.28 * ms * Math.sin(t * (6.5 + q * 2.1) + ph) + 0.1 * ms * Math.sin(t * 11.3 + ph * 2);
+        const size = q ? 0.13 : 0.2;
+        dummy.position.set(p[0] + (q ? 0.02 : 0), p[1] + (q ? 0.2 : 0.1) * f, p[2] + (q ? -0.015 : 0));
+        dummy.scale.set(size, size * 1.5 * f, size);
+        dummy.updateMatrix();
+        m.setMatrixAt(s * 2 + q, dummy.matrix);
+      }
+    }
+    m.instanceMatrix.needsUpdate = true;
+    mat.current?.color.setScalar(0.95 + 0.5 * nightFactor.current);
+  });
+
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, count]} frustumCulled={false} raycast={() => null}>
+      <boxGeometry args={[1, 1, 1]} />
+      <meshBasicMaterial ref={mat} toneMapped={false} />
+    </instancedMesh>
+  );
+}
+
 // ── Anvil ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The hot spot on the anvil face. */

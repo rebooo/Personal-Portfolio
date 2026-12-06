@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { CHUNK_SIZE } from '../../data/loadChunks';
 import { resolveAsset } from '../../lib/links';
 
-/** Loads a .glb and scales/centres it to fit the 4×4 chunk footprint, resting on y = 0. */
+/** Loads a .glb and scales/centres it to fit the chunk bounds, resting on y = 0. */
 export function GlbChunk({ url }: { url: string }) {
   const { scene } = useGLTF(resolveAsset(url));
   const object = useMemo(() => {

@@ -3,21 +3,20 @@ import { useFrame } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Chunk } from '../../types/chunk';
-import { CHUNK_SIZE, UNDERSIDE_DEPTH, VOXEL, gridToWorld } from '../../data/loadChunks';
 import { categoryStyle } from '../../data/categories';
 import { nightFactor, useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { BiomeGeometry } from './BiomeGeometry';
 import { GlbChunk } from './GlbChunk';
-import { generateChunk } from './biomes';
+import { chunkLayout } from './layout';
 import { chunkOffsets, interaction, motionScale, sceneTime, smoothstep01 } from './motion';
 import { hashString, mulberry32 } from './voxel';
 
 const RISE_MS = 600;
 const STAGGER_MS = 110;
-/** The clickable / outlined volume reaches this far below the base layer (the tapered tip is not clickable). */
-const HIT_BOTTOM = -UNDERSIDE_DEPTH * VOXEL * 0.45;
+/** The clickable / outlined volume reaches this fraction of the way down the underside (the tapered tip is not clickable). */
+const HIT_DEPTH = 0.45;
 const OUTLINE_DAY = new THREE.Color('#111111');
 const OUTLINE_NIGHT = new THREE.Color('#e6efff');
 /** Floating-island bob: ~6 s period, ±0.12, loosely out of sync between neighbours. */
@@ -45,8 +44,16 @@ export function ChunkTile({ chunk, index }: Props) {
   const selected = useWorldStore((s) => s.selectedId === chunk.id);
   const active = hovered || selected;
 
-  const position = useMemo(() => gridToWorld(chunk.grid), [chunk.grid]);
-  const topY = useMemo(() => (chunk.model ? 3 : generateChunk(chunk).topY + 0.15), [chunk]);
+  // Real layout: grid cell + jitter, elevation, and the tight bounds of the island's actual footprint.
+  const layout = useMemo(() => chunkLayout(chunk), [chunk]);
+  const position = layout.origin;
+  const topY = chunk.model ? 3 : layout.data.topY + 0.15;
+  const bounds = chunk.model ? { minX: -3.5, maxX: 3.5, minZ: -3.5, maxZ: 3.5 } : layout.data.bounds;
+  const HIT_BOTTOM = chunk.model ? -3 : layout.data.bottomY * HIT_DEPTH;
+  const boxW = bounds.maxX - bounds.minX;
+  const boxD = bounds.maxZ - bounds.minZ;
+  const boxCx = (bounds.minX + bounds.maxX) / 2;
+  const boxCz = (bounds.minZ + bounds.maxZ) / 2;
   const offset = useMemo(() => ({ y: 0, ready: false }), []);
   // Per-chunk phase from the grid (neighbours differ by ≤ ~0.4 rad) + a slowly wandering phase modulation
   // (period 5–7 s, ±0.18 rad) so the relative phase between neighbours stays bounded (≲ 0.9 rad) forever.
@@ -64,8 +71,8 @@ export function ChunkTile({ chunk, index }: Props) {
   const boxCenterY = (topY + HIT_BOTTOM) / 2;
 
   const outlineGeo = useMemo(
-    () => new THREE.EdgesGeometry(new THREE.BoxGeometry(CHUNK_SIZE + 0.06, boxHeight, CHUNK_SIZE + 0.06)),
-    [boxHeight],
+    () => new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW + 0.06, boxHeight, boxD + 0.06)),
+    [boxHeight, boxW, boxD],
   );
 
   useEffect(
@@ -155,14 +162,14 @@ export function ChunkTile({ chunk, index }: Props) {
         {/* Visual + outline ride the hover lift; the hit box stays put so it never jitters. */}
         <group ref={liftRef}>
           {visual}
-          <lineSegments geometry={outlineGeo} position={[0, boxCenterY, 0]} visible={active}>
+          <lineSegments geometry={outlineGeo} position={[boxCx, boxCenterY, boxCz]} visible={active}>
             <lineBasicMaterial ref={outlineMat} color="#111111" transparent opacity={0.85} />
           </lineSegments>
         </group>
 
         {/* Invisible hit box: the ONLY thing that receives pointer events (never the instanced meshes). */}
         <mesh
-          position={[0, boxCenterY, 0]}
+          position={[boxCx, boxCenterY, boxCz]}
           visible={false}
           onPointerOver={(e) => {
             e.stopPropagation();
@@ -184,12 +191,12 @@ export function ChunkTile({ chunk, index }: Props) {
             useWorldStore.getState().select(chunk.id);
           }}
         >
-          <boxGeometry args={[CHUNK_SIZE, boxHeight, CHUNK_SIZE]} />
+          <boxGeometry args={[boxW, boxHeight, boxD]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
 
         {hovered && !selected && (
-          <Html position={[0, topY + 0.7, 0]} center zIndexRange={[10, 0]} pointerEvents="none">
+          <Html position={[boxCx, topY + 0.7, boxCz]} center zIndexRange={[10, 0]} pointerEvents="none">
             <div className="pointer-events-none flex select-none flex-col items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-slate-950/80 px-3 py-1.5 text-slate-50 shadow-xl backdrop-blur-md">
               <span className="font-pixel text-[9px] uppercase tracking-wider text-slate-300">{style.label}</span>
               <span className="text-sm font-semibold leading-none">{chunk.title}</span>

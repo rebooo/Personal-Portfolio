@@ -1,8 +1,10 @@
 import type { Feature } from '../voxel';
 import { BeaconBeam } from './BeaconBeam';
+import { LavaEmbers } from '../LavaEmbers';
 import { Critters } from './Critters';
 import { FloatingBook } from './FloatingBook';
-import { AnvilGlow, CampfireFlames, FurnaceGlow, LanternGlow, TrophyCup } from './Props';
+import { GlowSprites } from './Glows';
+import { AnvilGlow, BrazierFlames, CampfireFlames, FurnaceGlow, LanternGlow, TrophyCup } from './Props';
 import { Smoke } from './Smoke';
 
 /**
@@ -29,6 +31,12 @@ function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
       return <TrophyCup pos={feature.pos} />;
     case 'critters':
       return <Critters butterflies={feature.butterflies} fireflies={feature.fireflies} seed={seed} />;
+    case 'glows':
+      return <GlowSprites items={feature.items} />;
+    case 'flames':
+      return <BrazierFlames sites={feature.sites} />;
+    case 'embers':
+      return <LavaEmbers sources={feature.sources} seed={`${seed}|forge`} />;
   }
 }
 

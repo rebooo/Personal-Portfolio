@@ -2,15 +2,16 @@ import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentRef } from
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera } from '@react-three/drei';
 import * as THREE from 'three';
-import { CHUNK_GAP, CHUNK_SIZE, chunks, getChunk, gridToWorld, worldBox } from '../../data/loadChunks';
+import { CHUNK_GAP, chunks, getChunk, worldBox } from '../../data/loadChunks';
 import { useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
-import { generateChunk, worldYRange } from './biomes';
+import { chunkLayout, sceneExtents, worldYRange } from './layout';
 import { MAX_DT, interaction, smoothstep01 } from './motion';
 
 // Initial (true-isometric-ish) viewing direction from the target to the camera.
 const DIR = new THREE.Vector3(1, 0.9, 1).normalize();
-const DIST = 60;
+/** Orthographic camera distance from the target: far enough that the whole cloud field stays between the near and far planes. */
+const DIST = 160;
 const OFFSET = DIR.clone().multiplyScalar(DIST);
 /** Polar angle (from +y) of the initial view ≈ 57.5°; the user may only tilt a few degrees either way. */
 const POLAR_MIN = THREE.MathUtils.degToRad(50);
@@ -26,30 +27,37 @@ const TARGET_Y = (Y_TOP + Y_BOTTOM) / 2;
 const HUD_PAD = 130; // px reserved for HUD / breathing room when fitting vertically
 const NARROW = 768;
 const GLIDE_LAMBDA = 6.5; // ≈ 700 ms to settle
-const MIN_FACTOR = 0.6;
+/** Zoom-out limit relative to the fit zoom: far enough to reveal the sea of clouds around the archipelago. */
+export const MIN_FACTOR = 0.32;
 const MAX_FACTOR = 4.5; // chunks are bigger and carry fine detail: allow a closer look
+
+/**
+ * Fit zoom (px per world unit) of the current viewport, published for the cloud layers: they fade in as
+ * `camera.zoom / cameraFit.current` falls from 1 (everything just fits) towards `MIN_FACTOR`.
+ */
+export const cameraFit = { current: 1 };
 
 const AUTO_ROTATE_SPEED = 0.35; // OrbitControls units (2π/60 rad/s per unit at 60 fps) ≈ 2°/s
 const AUTO_RAMP_S = 0.6; // ramp to / from standstill
 const AUTO_RESUME_MS = 4000; // idle time after the last user interaction before drifting again
 
 /**
- * The scene's extreme points relative to the orbit target: every chunk's footprint corners at its tallest surface and
- * at the rim of its underside, plus its real underside tip points (the tips only hang below the centre, not the corners).
+ * The scene's extreme points relative to the orbit target: the convex hull of every chunk's real footprint at its
+ * tallest surface and at the rim of its underside, plus its real underside tip points (the tips only hang below the
+ * centre, not the rim). Uses the per-chunk world origin / elevation, so jitter and elevations are covered.
  */
 const EXTREMES: [number, number, number][] = (() => {
   const out: [number, number, number][] = [];
-  const h = CHUNK_SIZE / 2;
   for (const c of chunks) {
-    const data = generateChunk(c);
-    const [gx, , gz] = gridToWorld(c.grid);
-    const rx = gx - worldBox.cx;
-    const rz = gz - worldBox.cz;
-    for (const dx of [-h, h]) {
-      for (const dz of [-h, h]) out.push([rx + dx, data.topY + 0.35 - TARGET_Y, rz + dz], [rx + dx, -1.1 - TARGET_Y, rz + dz]);
+    const l = chunkLayout(c);
+    const [ox, oy, oz] = l.origin;
+    for (const [hx, hz] of l.data.hull) {
+      const rx = ox + hx - worldBox.cx;
+      const rz = oz + hz - worldBox.cz;
+      out.push([rx, l.topY + 0.35 - TARGET_Y, rz], [rx, oy - 1.3 - TARGET_Y, rz]);
     }
-    for (const t of data.tips) out.push([rx + t[0], t[1] - 0.35 - TARGET_Y, rz + t[2]]);
-    out.push([rx, data.bottomY - 0.35 - TARGET_Y, rz]);
+    for (const t of l.data.tips) out.push([ox + t[0] - worldBox.cx, oy + t[1] - 0.35 - TARGET_Y, oz + t[2] - worldBox.cz]);
+    out.push([ox - worldBox.cx, l.bottomY - 0.35 - TARGET_Y, oz - worldBox.cz]);
   }
   return out;
 })();
@@ -95,13 +103,13 @@ interface Frame {
 function frameFor(id: string | null, w: number, h: number, fit: number): Frame {
   const chunk = getChunk(id);
   if (!chunk) return { cx: worldBox.cx, cz: worldBox.cz, zoom: fit, shiftPx: 0 };
-  const [gx, , gz] = gridToWorld(chunk.grid);
+  const l = chunkLayout(chunk);
   const drawerW = w < NARROW ? 0 : Math.min(w * 0.46, 560);
   const freeW = Math.max(200, w - drawerW);
   // A focused chunk should fill ~60 % of the free area: its visual span is the footprint plus a little breathing room.
-  const span = CHUNK_SIZE * 1.7;
+  const span = Math.max(l.box.maxX - l.box.minX, l.box.maxZ - l.box.minZ, 5) * 1.7;
   const wanted = Math.min((freeW * 0.6) / span, (Math.max(100, h - HUD_PAD) * 0.62) / span);
-  return { cx: gx, cz: gz, zoom: THREE.MathUtils.clamp(wanted, fit, fit * MAX_FACTOR), shiftPx: drawerW / 2 };
+  return { cx: l.cx, cz: l.cz, zoom: THREE.MathUtils.clamp(wanted, fit, fit * MAX_FACTOR), shiftPx: drawerW / 2 };
 }
 
 /** Where the controls target must be so the frame's focus sits in the free area, for the CURRENT azimuth/zoom. */
@@ -171,6 +179,7 @@ export function CameraRig() {
     // Wait until our camera is R3F's default and the controls are bound to it.
     if (!cam || !controls || defaultCamera !== cam || controls.object !== cam || size.width === 0) return;
 
+    cameraFit.current = fit;
     controls.minZoom = fit * MIN_FACTOR;
     controls.maxZoom = fit * MAX_FACTOR;
 
@@ -259,7 +268,9 @@ export function CameraRig() {
       moveTo(cam, t, g.x, g.y);
     } else {
       // Free view: keep the target inside the world box (+ a small margin) at a fixed height.
-      const m = CHUNK_GAP + 60 / cam.zoom;
+      // Wider pan range the further out we are, so the cloud sea can be explored.
+      const out = Math.max(0, fit / cam.zoom - 1);
+      const m = CHUNK_GAP + 60 / cam.zoom + out * sceneExtents().radius * 0.55;
       const cx = THREE.MathUtils.clamp(t.x, worldBox.minX - m, worldBox.maxX + m);
       const cz = THREE.MathUtils.clamp(t.z, worldBox.minZ - m, worldBox.maxZ + m);
       cam.position.x += cx - t.x;
@@ -299,7 +310,7 @@ export function CameraRig() {
         position={initial.position}
         zoom={initial.zoom}
         near={0.1}
-        far={400}
+        far={700}
       />
       <OrbitControls
         ref={controlsRef}

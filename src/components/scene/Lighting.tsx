@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { nightFactor, useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { worldBox } from '../../data/loadChunks';
+import { sceneExtents } from './layout';
 
 const TRANSITION_S = 1.2;
 
@@ -37,7 +38,8 @@ export function Lighting() {
   const hemi = useRef<THREE.HemisphereLight>(null);
   const progress = useRef(0);
 
-  const radius = Math.hypot(worldBox.width, worldBox.depth) / 2 + 6;
+  const ext = sceneExtents();
+  const radius = Math.hypot(worldBox.width, worldBox.depth) / 2 + 6 + (ext.top - ext.bottom) * 0.3;
   // Light sits along a fixed direction at a distance that scales with the world, so any chunk count stays inside the shadow frustum.
   const lightPos = useMemo<[number, number, number]>(() => {
     const dir = new THREE.Vector3(-12, 28, 16).normalize().multiplyScalar(radius + 26);

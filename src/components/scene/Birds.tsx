@@ -1,16 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { SURFACE_MAX, VOXEL, worldBox } from '../../data/loadChunks';
 import { nightFactor } from '../../state/useWorldStore';
 import { boxesGeometry } from './mesher';
 import { motionScale, sceneDt, sceneTime, smoothstep01 } from './motion';
+import { skyLayers } from './skyLayers';
 import { mulberry32, type DecorBox } from './voxel';
 
-const WORLD_R = Math.hypot(worldBox.width, worldBox.depth) / 2;
 const FLAP_HZ = 3;
 const FLAP_AMP = 0.78; // rad
-const SURFACE_TOP = SURFACE_MAX * VOXEL;
 const BIRD_DAY = new THREE.Color('#ffffff');
 const BIRD_NIGHT = new THREE.Color('#0a0e1a');
 
@@ -151,9 +149,12 @@ export function Birds() {
 
   const { loops, birds } = useMemo(() => {
     const rng = mulberry32(5150);
-    const cx = worldBox.cx;
-    const cz = worldBox.cz;
-    const yLo = SURFACE_TOP + 2.2;
+    const sky = skyLayers();
+    const WORLD_R = sky.radius;
+    const cx = sky.cx;
+    const cz = sky.cz;
+    // Above the near cloud band (its tops reach ≈ top + 4.8) and below the high one.
+    const yLo = sky.birds;
     const loops: Loop[] = [
       { kind: 'circle', r: WORLD_R * 1.12 + 3, y: yLo + 1.2, omega: 3.1 / (WORLD_R * 1.12 + 3), cx, cz, rot: 0 },
       { kind: 'eight', r: WORLD_R * 1.05 + 2, y: yLo + 2.4, omega: 0.27, cx, cz, rot: Math.PI / 4 },

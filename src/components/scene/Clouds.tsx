@@ -1,279 +1,546 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { SURFACE_MAX, VOXEL, worldBox } from '../../data/loadChunks';
 import { nightFactor, useWorldStore } from '../../state/useWorldStore';
+import { MIN_FACTOR, cameraFit } from './CameraRig';
 import { motionScale, sceneDt, smoothstep01 } from './motion';
-import { mulberry32 } from './voxel';
+import { skyLayers } from './skyLayers';
+import { mulberry32, type Rng } from './voxel';
 
-/** Fraction of the travel length over which a cloud fades in (after wrapping) and out (before wrapping). */
-const FADE_FRAC = 0.15;
-// One wind direction for every cloud (unit vector in xz).
+/**
+ * Continuous cloud flow: three bands drift along ONE wind direction over an area much wider than the archipelago.
+ *
+ *  - NEAR     ~14 multi-tier voxel clouds just above the tallest island surface (focus veil, thinning when zoomed in)
+ *  - HIGH     ~14 big, flat, soft clouds well above the islands
+ *  - LOW      ~16 big, flat, soft clouds well below the deepest tip – the "sea of clouds" seen when zoomed out
+ *
+ * The two outer bands fade in with the user's zoom-out (`camera.zoom / cameraFit`): ≈ 18 % of their opacity at the fit
+ * zoom, full at the minimum zoom. Each cloud spawns just past the upwind edge (fading in), drifts at its own speed,
+ * fades out near the downwind edge and respawns with a fresh, seeded lateral offset / altitude / scale / shape – an
+ * endless loop with no pops. Every band is drawn with one InstancedMesh per shape variant (per-instance opacity + tint
+ * attributes read by a small custom shader). Reduced motion freezes the drift (the zoom fade is user-driven and stays).
+ */
+
+// One wind direction for every cloud (unit vector in xz) and its cross-wind axis.
 const WIND_X = Math.SQRT1_2;
 const WIND_Z = -Math.SQRT1_2;
-// Perpendicular (cross-wind) axis.
 const SIDE_X = Math.SQRT1_2;
 const SIDE_Z = Math.SQRT1_2;
-/** Highest solid thing the islands build (clouds in the near band stay above it). */
-const SURFACE_TOP = SURFACE_MAX * VOXEL;
-/** Far clouds are pushed this far along the camera's view direction: same screen position (orthographic), always behind the islands. */
-const FAR_PUSH = 80;
+const SUN = new THREE.Vector3(-12, 28, 16).normalize();
+const VARIANTS = 4;
+/** Opacity of the outer bands at the fit zoom (fraction of their full opacity). */
+const OUTER_AT_FIT = 0;
+/** Zoom ratio (zoom / fit) at which the outer bands start fading in – a little below fit so the fit view stays clean. */
+const OUTER_START = 0.9;
+/** Near-band opacity floor while a cloud sits between the camera and the islands. */
+const OCCLUDE_MIN = 0.22;
+const _viewDir = new THREE.Vector3();
 
 interface BandCfg {
+  name: 'near' | 'high' | 'low';
   count: number;
-  /** [min, max] altitude. */
+  /** [min, max] cloud base altitude. */
   y: [number, number];
   /** Wind speed range (units/s). */
   speed: [number, number];
-  /** Cloud scale range (size small → large). */
+  /** Horizontal scale range of the unit shape. */
   scale: [number, number];
-  /** Cross-wind spread as a multiple of the world radius. */
-  spread: number;
+  /** Vertical scale range. */
+  thick: [number, number];
+  /** Half extent (world units) of the travel along the wind and across it. */
+  half: number;
   opacity: number;
+  /** Extra transparency when a chunk is focused. */
   veil: number;
   day: THREE.Color;
   night: THREE.Color;
-  /** Extra travel length beyond the world radius. */
-  reach: number;
-  push: boolean;
+  /** 0 = crisp voxel edges, 1 = fully feathered edges (the big outer clouds). */
+  soft: number;
+  /** Blue aerial tint of the far ones. */
+  haze: THREE.Color;
+  hazeAmount: number;
+  /** Lattice resolution / footprint of the shape variants. */
+  cell: number;
+  size: [number, number]; // footprint cells (w, d)
+  tiers: number;
+  tierH: number;
+  fade: number;
+  seed: number;
+  order: number;
 }
 
-const FAR: BandCfg = {
-  count: 7,
-  y: [13.5, 18],
-  speed: [0.08, 0.15],
-  scale: [0.55, 1.0],
-  spread: 1.45,
-  opacity: 0.55,
-  veil: 0.5,
-  day: new THREE.Color('#c9dcf3'),
-  night: new THREE.Color('#4a5a84'),
-  reach: 16,
-  push: true,
-};
-const NEAR: BandCfg = {
-  count: 6,
-  y: [SURFACE_TOP + 1.0, SURFACE_TOP + 3.2],
-  speed: [0.25, 0.45],
-  scale: [0.8, 1.4],
-  spread: 1.1,
-  opacity: 0.9,
-  veil: 0.1,
-  day: new THREE.Color('#ffffff'),
-  night: new THREE.Color('#7f8fb6'),
-  reach: 9,
-  push: false,
-};
-
-interface Block {
-  ox: number;
-  oy: number;
-  oz: number;
-  sx: number;
-  sy: number;
-  sz: number;
+function bands(): BandCfg[] {
+  const s = skyLayers();
+  const R = Math.max(s.radius, 8);
+  return [
+    {
+      name: 'low',
+      count: 22,
+      y: s.low,
+      speed: [0.12, 0.26],
+      scale: [3.2, 5.0],
+      thick: [0.9, 1.5],
+      half: R * 3.75,
+      opacity: 0.62,
+      veil: 1,
+      day: new THREE.Color('#eef4fb'),
+      night: new THREE.Color('#566a9e'),
+      haze: new THREE.Color('#a9c6ea'),
+      hazeAmount: 0.45,
+      soft: 1,
+      cell: 0.85,
+      size: [12, 7],
+      tiers: 3,
+      tierH: 0.34,
+      fade: 0.12,
+      seed: 4101,
+      order: 0,
+    },
+    {
+      name: 'near',
+      count: 12,
+      y: s.near,
+      speed: [0.25, 0.45],
+      scale: [0.8, 1.25],
+      thick: [0.9, 1.1],
+      half: R * 1.35 + 4,
+      opacity: 0.82,
+      veil: 0.1,
+      day: new THREE.Color('#ffffff'),
+      night: new THREE.Color('#7f8fb6'),
+      haze: new THREE.Color('#ffffff'),
+      hazeAmount: 0,
+      soft: 0,
+      cell: 0.8,
+      size: [6, 4],
+      tiers: 3,
+      tierH: 0.42,
+      fade: 0.15,
+      seed: 4102,
+      order: 2,
+    },
+    {
+      name: 'high',
+      count: 12,
+      y: s.high,
+      speed: [0.3, 0.55],
+      scale: [2.6, 4.2],
+      thick: [0.8, 1.3],
+      half: R * 3.75,
+      opacity: 0.5,
+      veil: 1,
+      day: new THREE.Color('#f4f8fd'),
+      night: new THREE.Color('#6377ab'),
+      haze: new THREE.Color('#b9d0ee'),
+      hazeAmount: 0.3,
+      soft: 0.9,
+      cell: 0.85,
+      size: [12, 7],
+      tiers: 2,
+      tierH: 0.3,
+      fade: 0.12,
+      seed: 4103,
+      order: 3,
+    },
+  ];
 }
+
+// ── Shapes ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Face-culled voxel blob (union of 2–4 ellipses on a lattice, 1–`tiers` tiers high), centred on x/z, base at y = 0. */
+function cloudShape(rng: Rng, cfg: BandCfg): THREE.BufferGeometry {
+  const [W, D] = cfg.size;
+  const hts = new Map<string, number>();
+  const blobs = 2 + Math.floor(rng() * 3) + (cfg.soft > 0 ? 1 : 0);
+  const shapes: { cx: number; cz: number; rx: number; rz: number }[] = [];
+  for (let b = 0; b < blobs; b++) {
+    const cx = (rng() - 0.5) * W * 0.55;
+    const cz = (rng() - 0.5) * D * 0.5;
+    const rx = W * (0.2 + rng() * 0.2);
+    const rz = D * (0.28 + rng() * 0.22);
+    shapes.push({ cx, cz, rx, rz });
+    for (let z = Math.floor(cz - rz); z <= Math.ceil(cz + rz); z++) {
+      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+        const d2 = ((x - cx) / rx) ** 2 + ((z - cz) / rz) ** 2;
+        if (d2 >= 1) continue;
+        const h = 1 + Math.min(cfg.tiers - 1, Math.floor((1 - d2) * cfg.tiers * 1.05 + (rng() - 0.5) * 0.6));
+        const k = `${x},${z}`;
+        hts.set(k, Math.max(hts.get(k) ?? 0, h));
+      }
+    }
+  }
+  const vox = new Set<string>();
+  let sx = 0;
+  let sz = 0;
+  let n = 0;
+  for (const [k, h] of hts) {
+    const [x, z] = k.split(',').map(Number);
+    for (let y = 0; y < h; y++) vox.add(`${x},${y},${z}`);
+    sx += x;
+    sz += z;
+    n++;
+  }
+  const mx = sx / Math.max(1, n);
+  const mz = sz / Math.max(1, n);
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const soft: number[] = [];
+  const idx: number[] = [];
+  /** Feather weight of a lattice vertex: 1 deep inside the blobs, → 0 at their rim (outer clouds only). */
+  const feather = (px: number, pz: number, tier: number) => {
+    if (cfg.soft <= 0) return 1;
+    let w = 0;
+    for (const sh of shapes) w = Math.max(w, 1 - ((px - 0.5 - sh.cx) / sh.rx) ** 2 - ((pz - 0.5 - sh.cz) / sh.rz) ** 2);
+    // Upper tiers start where the blob is deep enough to hold them: feather towards THEIR rim, so every tier is soft.
+    const thr = tier / (cfg.tiers * 1.05);
+    const t = Math.min(1, Math.max(0, (w - thr) / (1 - thr) / 0.5));
+    return 1 - cfg.soft * (1 - t * t * (3 - 2 * t));
+  };
+  const dirs: [number, number, number][] = [
+    [1, 0, 0],
+    [-1, 0, 0],
+    [0, 1, 0],
+    [0, -1, 0],
+    [0, 0, 1],
+    [0, 0, -1],
+  ];
+  for (const k of vox) {
+    const [x, y, z] = k.split(',').map(Number);
+    for (const [dx, dy, dz] of dirs) {
+      if (vox.has(`${x + dx},${y + dy},${z + dz}`)) continue;
+      const base = pos.length / 3;
+      // Face quad: pick two in-plane axes.
+      const u: [number, number, number] = dx !== 0 ? [0, 1, 0] : dy !== 0 ? [0, 0, 1] : [1, 0, 0];
+      const v: [number, number, number] = dx !== 0 ? [0, 0, 1] : dy !== 0 ? [1, 0, 0] : [0, 1, 0];
+      const c0 = [x + (dx > 0 ? 1 : 0), y + (dy > 0 ? 1 : 0), z + (dz > 0 ? 1 : 0)];
+      for (const [a, b] of [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 1],
+      ]) {
+        const px = c0[0] + u[0] * a + v[0] * b;
+        const py = c0[1] + u[1] * a + v[1] * b;
+        const pz = c0[2] + u[2] * a + v[2] * b;
+        pos.push((px - mx - 0.5) * cfg.cell, py * cfg.tierH, (pz - mz - 0.5) * cfg.cell);
+        nor.push(dx, dy, dz);
+        soft.push(feather(px, pz, y));
+      }
+      // Winding so the face points along (dx, dy, dz): u × v = n for the chosen axes up to sign.
+      const flip = (u[1] * v[2] - u[2] * v[1]) * dx + (u[2] * v[0] - u[0] * v[2]) * dy + (u[0] * v[1] - u[1] * v[0]) * dz < 0;
+      if (flip) idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
+      else idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));
+  g.setAttribute('aSoft', new THREE.BufferAttribute(new Float32Array(soft), 1));
+  g.setIndex(new THREE.BufferAttribute(new Uint16Array(idx), 1));
+  return g;
+}
+
+// ── Material ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+const VERT = /* glsl */ `
+attribute float aFade;
+attribute float aTint;
+attribute float aSoft;
+varying float vFade;
+varying float vTint;
+varying vec3 vN;
+void main() {
+  vFade = aFade * aSoft;
+  vTint = aTint;
+  vN = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
+}
+`;
+
+const FRAG = /* glsl */ `
+uniform vec3 uDay;
+uniform vec3 uNight;
+uniform vec3 uHaze;
+uniform float uNightF;
+uniform float uOpacity;
+uniform float uHazeAmount;
+uniform vec3 uSun;
+varying float vFade;
+varying float vTint;
+varying vec3 vN;
+void main() {
+  // Soft wrapped lighting: bright tops, gently darker sides and undersides (never black).
+  float l = 0.62 + 0.38 * clamp(dot(normalize(vN), uSun) * 0.6 + 0.4, 0.0, 1.0);
+  vec3 base = mix(uDay, uNight, uNightF);
+  vec3 col = mix(base, mix(uHaze, uNight * 1.1, uNightF), vTint * uHazeAmount) * l;
+  float a = uOpacity * vFade;
+  if (a < 0.003) discard;
+  gl_FragColor = vec4(col, a);
+}
+`;
+
+function cloudMaterial(cfg: BandCfg): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+    uniforms: {
+      uDay: { value: cfg.day.clone() },
+      uNight: { value: cfg.night.clone() },
+      uHaze: { value: cfg.haze.clone() },
+      uNightF: { value: 0 },
+      uOpacity: { value: cfg.opacity },
+      uHazeAmount: { value: cfg.hazeAmount },
+      uSun: { value: SUN },
+    },
+  });
+}
+
+// ── Simulation ───────────────────────────────────────────────────────────────────────────────────────────────
 
 interface Cloud {
-  blocks: Block[];
-  /** First instance index of this cloud within its band. */
-  first: number;
+  rng: Rng;
+  variant: number;
+  /** Slot inside that variant's InstancedMesh. */
+  slot: number;
+  /** Where the cloud sat before its last respawn (hidden on the next write). */
+  prevVariant: number;
+  prevSlot: number;
+  /** Position along the wind (−half … +half), across it, altitude. */
   u: number;
   v: number;
   y: number;
   speed: number;
-  scale: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  yaw: number;
+  tint: number;
+  /** Density threshold: thins out the near band when zoomed far in. */
+  th: number;
 }
 
-/** 2–3 stacked tiers: a broad flat base of several lobes, a smaller middle tier, an occasional top puff. */
-function buildBlocks(rng: () => number): Block[] {
-  const w = 1.8 + rng() * 1.5;
-  const d = 1.0 + rng() * 0.8;
-  const out: Block[] = [{ ox: 0, oy: 0, oz: 0, sx: w, sy: 0.32, sz: d }];
-  const lobes = 2 + Math.floor(rng() * 2);
-  for (let i = 0; i < lobes; i++) {
-    out.push({
-      ox: (rng() - 0.5) * w * 1.15,
-      oy: (rng() - 0.5) * 0.06,
-      oz: (rng() - 0.5) * d * 0.9,
-      sx: w * (0.3 + rng() * 0.25),
-      sy: 0.3,
-      sz: d * (0.5 + rng() * 0.4),
-    });
+function respawn(c: Cloud, cfg: BandCfg, free: number[][], first: boolean, along: number) {
+  const r = c.rng;
+  if (c.slot >= 0) {
+    free[c.variant].push(c.slot);
+    c.prevVariant = c.variant;
+    c.prevSlot = c.slot;
   }
-  const mid = 1 + Math.floor(rng() * 2);
-  for (let i = 0; i < mid; i++) {
-    out.push({ ox: (rng() - 0.5) * w * 0.55, oy: 0.3, oz: (rng() - 0.5) * d * 0.4, sx: w * (0.28 + rng() * 0.2), sy: 0.3, sz: d * (0.45 + rng() * 0.25) });
+  // Fresh shape: a random variant that still has a free slot (each variant mesh only holds a fraction of the band).
+  const v0 = Math.floor(r() * VARIANTS);
+  for (let q = 0; q < VARIANTS; q++) {
+    const v = (v0 + q) % VARIANTS;
+    if (free[v].length) {
+      c.variant = v;
+      c.slot = free[v].shift()!;
+      break;
+    }
   }
-  if (rng() < 0.65) out.push({ ox: (rng() - 0.5) * w * 0.3, oy: 0.58, oz: (rng() - 0.5) * d * 0.2, sx: w * 0.2, sy: 0.28, sz: d * 0.32 });
-  return out;
+  // Spawn just past the upwind edge; at load the clouds start spread along the whole lane.
+  c.u = first ? (along * 2 - 1) * cfg.half : -cfg.half;
+  c.v = (r() * 2 - 1) * cfg.half;
+  c.y = cfg.y[0] + r() * (cfg.y[1] - cfg.y[0]);
+  c.speed = cfg.speed[0] + r() * (cfg.speed[1] - cfg.speed[0]);
+  const s = cfg.scale[0] + r() * (cfg.scale[1] - cfg.scale[0]);
+  const stretch = 0.8 + r() * 0.5;
+  c.sx = s * stretch;
+  c.sz = s / stretch;
+  c.sy = cfg.thick[0] + r() * (cfg.thick[1] - cfg.thick[0]);
+  c.yaw = Math.floor(r() * 2) * (Math.PI / 2);
+  c.tint = r();
+  c.th = r() * 0.6;
 }
 
-function makeBand(cfg: BandCfg, rng: () => number, radius: number) {
-  const limit = radius + cfg.reach;
-  const clouds: Cloud[] = [];
-  let first = 0;
-  for (let n = 0; n < cfg.count; n++) {
-    const blocks = buildBlocks(rng);
-    clouds.push({
-      blocks,
-      first,
-      // Start spread over the middle of the travel so every cloud is visible on load.
-      u: -limit * 0.7 + ((n + rng() * 0.5) / cfg.count) * limit * 1.4,
-      v: (rng() - 0.5) * radius * 2 * cfg.spread,
-      y: cfg.y[0] + rng() * (cfg.y[1] - cfg.y[0]),
-      speed: cfg.speed[0] + rng() * (cfg.speed[1] - cfg.speed[0]),
-      scale: cfg.scale[0] + rng() * (cfg.scale[1] - cfg.scale[0]),
-    });
-    first += blocks.length;
-  }
-  return { clouds, total: first, limit };
+interface Band {
+  cfg: BandCfg;
+  clouds: Cloud[];
+  /** Free instance slots per variant. */
+  free: number[][];
+  /** Instances per variant mesh. */
+  cap: number;
+  geos: THREE.BufferGeometry[];
+  fades: THREE.InstancedBufferAttribute[];
+  tints: THREE.InstancedBufferAttribute[];
+  material: THREE.ShaderMaterial;
 }
 
-/** Per-instance opacity: adds an `aFade` instanced attribute multiplied into the alpha. */
-function cloudMaterial(cfg: BandCfg): THREE.MeshStandardMaterial {
-  const m = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    flatShading: true,
-    transparent: true,
-    opacity: cfg.opacity,
-    emissive: '#ffffff',
-    emissiveIntensity: 0.25,
-    roughness: 1,
+function makeBand(cfg: BandCfg): Band {
+  const shapeRng = mulberry32(cfg.seed);
+  const geos = Array.from({ length: VARIANTS }, () => cloudShape(shapeRng, cfg));
+  // Each variant mesh holds ~⅓ more than its even share (clouds pick a variant that still has room), so far fewer hidden instances are drawn.
+  const cap = Math.ceil(cfg.count / VARIANTS) + 2;
+  const free = Array.from({ length: VARIANTS }, () => Array.from({ length: cap }, (_, i) => i));
+  const fades = geos.map(() => new THREE.InstancedBufferAttribute(new Float32Array(cap), 1));
+  const tints = geos.map(() => new THREE.InstancedBufferAttribute(new Float32Array(cap), 1));
+  geos.forEach((g, i) => {
+    g.setAttribute('aFade', fades[i]);
+    g.setAttribute('aTint', tints[i]);
   });
-  m.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float aFade;\nvarying float vFade;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFade = aFade;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vFade;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.a *= vFade;');
-  };
-  return m;
+  const clouds: Cloud[] = Array.from({ length: cfg.count }, (_, n) => {
+    const c: Cloud = {
+      rng: mulberry32(cfg.seed * 131 + n * 7919),
+      variant: 0,
+      slot: -1,
+      prevVariant: -1,
+      prevSlot: -1,
+      u: 0,
+      v: 0,
+      y: 0,
+      speed: 0,
+      sx: 1,
+      sy: 1,
+      sz: 1,
+      yaw: 0,
+      tint: 0,
+      th: 0,
+    };
+    respawn(c, cfg, free, true, (n + 0.5) / cfg.count);
+    return c;
+  });
+  return { cfg, clouds, free, cap, geos, fades, tints, material: cloudMaterial(cfg) };
 }
 
-const _dir = new THREE.Vector3();
+const _tmp = new Float32Array(16);
 
-/**
- * Two bands of blocky multi-tier clouds drifting along one wind direction. FAR: high, small, slow, blue-tinted and
- * translucent – pushed behind the islands along the view ray (the camera is orthographic, so depth is sold with
- * speed, tint, opacity and size). NEAR: lower, bigger, faster, kept above the tallest surface. Each band is ONE
- * instanced mesh with per-instance opacity (edge fade, focus veil). Clouds wrap seamlessly (opacity is 0 at both ends).
- */
+/** Writes one cloud's instance matrix (yaw · scale, translate) into a variant mesh slot. */
+function writeMatrix(mesh: THREE.InstancedMesh, slot: number, px: number, py: number, pz: number, yaw: number, sx: number, sy: number, sz: number) {
+  const e = mesh.instanceMatrix.array as Float32Array;
+  const o = slot * 16;
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  _tmp[0] = c * sx;
+  _tmp[1] = 0;
+  _tmp[2] = -s * sx;
+  _tmp[3] = 0;
+  _tmp[4] = 0;
+  _tmp[5] = sy;
+  _tmp[6] = 0;
+  _tmp[7] = 0;
+  _tmp[8] = s * sz;
+  _tmp[9] = 0;
+  _tmp[10] = c * sz;
+  _tmp[11] = 0;
+  _tmp[12] = px;
+  _tmp[13] = py;
+  _tmp[14] = pz;
+  _tmp[15] = 1;
+  for (let i = 0; i < 16; i++) e[o + i] = _tmp[i];
+}
+
 export function Clouds() {
-  const nearMesh = useRef<THREE.InstancedMesh>(null);
-  const farMesh = useRef<THREE.InstancedMesh>(null);
+  const meshes = useRef<(THREE.InstancedMesh | null)[][]>([]);
   const veil = useRef(1);
-
-  const radius = Math.hypot(worldBox.width, worldBox.depth) / 2;
-  const bands = useMemo(() => {
-    const rng = mulberry32(2024);
-    return { far: makeBand(FAR, rng, radius), near: makeBand(NEAR, rng, radius) };
-  }, [radius]);
-  const farMat = useMemo(() => cloudMaterial(FAR), []);
-  const nearMat = useMemo(() => cloudMaterial(NEAR), []);
-  const geos = useMemo(() => {
-    const mk = (n: number) => {
-      const g = new THREE.BoxGeometry(1, 1, 1);
-      g.setAttribute('aFade', new THREE.InstancedBufferAttribute(new Float32Array(n).fill(1), 1));
-      return g;
-    };
-    return { far: mk(bands.far.total), near: mk(bands.near.total) };
-  }, [bands]);
+  const sky = useMemo(skyLayers, []);
+  const all = useMemo(() => bands().map(makeBand), []);
 
   useEffect(
     () => () => {
-      farMat.dispose();
-      nearMat.dispose();
-      geos.far.dispose();
-      geos.near.dispose();
+      for (const b of all) {
+        b.geos.forEach((g) => g.dispose());
+        b.material.dispose();
+      }
     },
-    [farMat, nearMat, geos],
+    [all],
   );
 
-  const writeBand = (
-    mesh: THREE.InstancedMesh | null,
-    band: ReturnType<typeof makeBand>,
-    cfg: BandCfg,
-    geo: THREE.BufferGeometry,
-    camDir: THREE.Vector3 | null,
-    veilK: number,
-    advance: number,
-  ) => {
-    if (!mesh) return;
-    const e = mesh.instanceMatrix.array as Float32Array;
-    const fade = geo.getAttribute('aFade') as THREE.InstancedBufferAttribute;
-    for (let n = 0; n < band.clouds.length; n++) {
-      const c = band.clouds[n];
-      if (advance > 0) {
-        c.u += c.speed * advance;
-        if (c.u > band.limit) c.u -= 2 * band.limit; // wrap (invisible: opacity is 0 at both edges)
+  /** Per-frame write of every cloud (matrices + per-instance opacity / tint); no allocations. */
+  const write = (advance: number, veilK: number, zoomRatio: number, dir: THREE.Vector3 | null) => {
+    const n = nightFactor.current;
+    for (let bi = 0; bi < all.length; bi++) {
+      const band = all[bi];
+      const cfg = band.cfg;
+      const row = meshes.current[bi];
+      if (!row) continue;
+      band.material.uniforms.uNightF.value = n;
+      // Zoom-driven strength: outer bands fade in as the camera zooms out; the near band thins when zoomed far in.
+      let k = 1;
+      let density = 1;
+      if (cfg.name === 'near') {
+        k = THREE.MathUtils.lerp(cfg.veil, 1, veilK);
+        density = THREE.MathUtils.lerp(1, 0.35, smoothstep01((zoomRatio - 1.4) / 1.8));
+      } else {
+        const out = smoothstep01((OUTER_START - zoomRatio) / (OUTER_START - MIN_FACTOR));
+        k = OUTER_AT_FIT + (1 - OUTER_AT_FIT) * out;
       }
-      const t = (c.u + band.limit) / (2 * band.limit); // 0..1 along the travel
-      const f = smoothstep01(Math.min(t, 1 - t) / FADE_FRAC) * veilK;
-      let px = worldBox.cx + c.u * WIND_X + c.v * SIDE_X;
-      let py = c.y;
-      let pz = worldBox.cz + c.u * WIND_Z + c.v * SIDE_Z;
-      if (camDir) {
-        px += camDir.x * FAR_PUSH;
-        py += camDir.y * FAR_PUSH;
-        pz += camDir.z * FAR_PUSH;
+      const cx = sky.cx;
+      const cz = sky.cz;
+      for (let ci = 0; ci < band.clouds.length; ci++) {
+        const c = band.clouds[ci];
+        if (advance > 0) {
+          c.u += c.speed * advance;
+          if (c.u > cfg.half) respawn(c, cfg, band.free, false, 0); // fresh seeded lateral offset / altitude / scale / shape, upwind
+        }
+        const t = (c.u + cfg.half) / (2 * cfg.half);
+        let f = smoothstep01(Math.min(t, 1 - t) / cfg.fade) * k;
+        if (cfg.name === 'near') f *= smoothstep01((density - c.th) / 0.2 + 0.5);
+        const px = cx + c.u * WIND_X + c.v * SIDE_X;
+        const pz = cz + c.u * WIND_Z + c.v * SIDE_Z;
+        if (cfg.name === 'near' && dir && dir.y > 0.05) {
+          // Trace the cloud back along the view ray to the island plane; thin it out while it covers the archipelago.
+          const s = (c.y - sky.top) / dir.y + 1.5 / dir.y;
+          const d = Math.hypot(px - dir.x * s - cx, pz - dir.z * s - cz);
+          f *= OCCLUDE_MIN + (1 - OCCLUDE_MIN) * smoothstep01((d - sky.radius * 0.75) / (sky.radius * 0.6));
+        }
+        const on = f * cfg.opacity > 0.003;
+        if (c.prevVariant >= 0) {
+          const old = row[c.prevVariant];
+          if (old) {
+            writeMatrix(old, c.prevSlot, 0, -999, 0, 0, 0, 0, 0);
+            band.fades[c.prevVariant].array[c.prevSlot] = 0;
+          }
+          c.prevVariant = -1;
+        }
+        const mesh = row[c.variant];
+        if (!mesh) continue;
+        if (on) writeMatrix(mesh, c.slot, px, c.y, pz, c.yaw, c.sx, c.sy, c.sz);
+        else writeMatrix(mesh, c.slot, px, -999, pz, 0, 0, 0, 0);
+        band.fades[c.variant].array[c.slot] = f;
+        band.tints[c.variant].array[c.slot] = cfg.name === 'near' ? 0 : c.tint * (0.55 + 0.45 * Math.min(1, Math.abs(c.v) / cfg.half + (cfg.name === 'low' ? 0.5 : 0)));
       }
-      const on = f * cfg.opacity > 0.004;
-      for (let b = 0; b < c.blocks.length; b++) {
-        const bl = c.blocks[b];
-        const o = (c.first + b) * 16;
-        const k = on ? c.scale : 0;
-        e[o] = bl.sx * k;
-        e[o + 5] = bl.sy * k;
-        e[o + 10] = bl.sz * k;
-        e[o + 12] = px + bl.ox * c.scale;
-        e[o + 13] = py + bl.oy * c.scale;
-        e[o + 14] = pz + bl.oz * c.scale;
-        e[o + 15] = 1;
-        fade.array[c.first + b] = f;
+      for (let vi = 0; vi < VARIANTS; vi++) {
+        const m = row[vi];
+        if (m) m.instanceMatrix.needsUpdate = true;
+        band.fades[vi].needsUpdate = true;
+        band.tints[vi].needsUpdate = true;
       }
     }
-    mesh.instanceMatrix.needsUpdate = true;
-    fade.needsUpdate = true;
   };
 
   useLayoutEffect(() => {
-    const cam = { dir: _dir.set(-1, -0.9, -1).normalize() };
-    writeBand(nearMesh.current, bands.near, NEAR, geos.near, null, 1, 0);
-    writeBand(farMesh.current, bands.far, FAR, geos.far, cam.dir, 1, 0);
+    // Every instance slot starts hidden (new InstancedMeshes are filled with identity matrices).
+    meshes.current.forEach((row) => row.forEach((m) => m && Array.from({ length: m.count }, (_, i) => writeMatrix(m, i, 0, -999, 0, 0, 0, 0, 0))));
+    write(0, 1, 1, null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bands, geos]);
+  }, [all]);
 
   useFrame((state, rawDt) => {
-    const n = nightFactor.current;
     const advance = sceneDt.current * motionScale.current;
     const focused = useWorldStore.getState().selectedId !== null;
     veil.current = THREE.MathUtils.damp(veil.current, focused ? 0 : 1, 5, Math.min(rawDt, 0.1));
-    const k = veil.current;
-    nearMat.color.copy(NEAR.day).lerp(NEAR.night, n);
-    farMat.color.copy(FAR.day).lerp(FAR.night, n);
-    state.camera.getWorldDirection(_dir);
-    writeBand(nearMesh.current, bands.near, NEAR, geos.near, null, THREE.MathUtils.lerp(NEAR.veil, 1, k), advance);
-    writeBand(farMesh.current, bands.far, FAR, geos.far, _dir, THREE.MathUtils.lerp(FAR.veil, 1, k), advance);
+    const zoom = (state.camera as THREE.OrthographicCamera).zoom;
+    state.camera.getWorldDirection(_viewDir).negate(); // points from the scene toward the camera
+    write(advance, veil.current, zoom / Math.max(1e-3, cameraFit.current), _viewDir);
   });
 
   return (
     <>
-      <instancedMesh
-        ref={farMesh}
-        args={[geos.far, farMat, bands.far.total]}
-        frustumCulled={false}
-        raycast={() => null}
-        renderOrder={1}
-      />
-      <instancedMesh
-        ref={nearMesh}
-        args={[geos.near, nearMat, bands.near.total]}
-        frustumCulled={false}
-        raycast={() => null}
-        renderOrder={2}
-      />
+      {all.map((band, bi) =>
+        band.geos.map((g, vi) => (
+          <instancedMesh
+            key={`${band.cfg.name}${vi}`}
+            ref={(m) => {
+              (meshes.current[bi] ??= [])[vi] = m;
+            }}
+            args={[g, band.material, band.cap]}
+            frustumCulled={false}
+            raycast={() => null}
+            renderOrder={band.cfg.order}
+          />
+        )),
+      )}
     </>
   );
 }

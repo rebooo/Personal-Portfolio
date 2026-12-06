@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { VOXEL, chunks, gridToWorld } from '../../data/loadChunks';
+import { VOXEL, chunkOrigin, chunks } from '../../data/loadChunks';
 import { nightFactor } from '../../state/useWorldStore';
 import { motionScale, sceneDt, sceneTime } from './motion';
 import { generateChunk } from './biomes';
@@ -39,14 +39,14 @@ function FloatingDebris() {
     const rng = mulberry32(99);
     const out: Bit[] = [];
     for (const c of chunks) {
-      const [ox, , oz] = gridToWorld(c.grid);
+      const [ox, oy, oz] = chunkOrigin(c);
       const tips = generateChunk(c).tips;
       if (tips.length === 0) continue;
       for (let n = 0; n < DEBRIS_PER_CHUNK; n++) {
         const tip = tips[Math.floor(rng() * Math.min(tips.length, 5))];
         out.push({
           x: ox + tip[0] + (rng() - 0.5) * 3.2,
-          y: tip[1] - 0.4 - rng() * 2.8,
+          y: oy + tip[1] - 0.4 - rng() * 2.8,
           z: oz + tip[2] + (rng() - 0.5) * 3.2,
           size: (0.1 + rng() * 0.2) * VOXEL * 2,
           speed: 0.35 + rng() * 0.55,
@@ -132,8 +132,8 @@ function Embers() {
   const tips = useMemo(
     () =>
       chunks.flatMap((c) => {
-        const [ox, , oz] = gridToWorld(c.grid);
-        return generateChunk(c).lavaTips.map(([x, y, z]) => [ox + x, y, oz + z] as const);
+        const [ox, oy, oz] = chunkOrigin(c);
+        return generateChunk(c).lavaTips.map(([x, y, z]) => [ox + x, oy + y, oz + z] as const);
       }),
     [],
   );
