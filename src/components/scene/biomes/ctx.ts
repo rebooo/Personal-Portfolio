@@ -125,7 +125,8 @@ export interface BiomeSpec {
   /** Base surface height (voxels) of an island column. */
   height: (c: Ctx, i: number, j: number) => number;
   /** Claim structures + the prop clearing (must call `setAnchor`). Runs after the landing pads exist, before paths are routed. */
-  plan: (c: Ctx) => [[number, number], [number, number]][] | void;
+  /** Extra routes to wind: from, to, and optionally the height (voxels) the route steps off from, like a landing. */
+  plan: (c: Ctx) => [[number, number], [number, number], number?][] | void;
   /** Hills, plateaus, terraces: runs after the paths exist (they avoid them). */
   relief?: (c: Ctx) => void;
   top: (c: Ctx, i: number, j: number, h: number) => number;

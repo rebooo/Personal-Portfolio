@@ -14,7 +14,8 @@ const PLANK = 0xa5774a;
 const LOG = 0x5e3f26;
 const ROOF = 0x7a3b2e;
 const SHORE_H = 4;
-const COTTAGE_H = 3;
+/** Floor height (voxels) of the cottage: a block above the clearing, so its windows sit at head height, not ankle height. */
+const COTTAGE_H = 4;
 
 type Side = 'E' | 'W' | 'S' | 'N';
 interface PlainsState {
@@ -189,7 +190,8 @@ export const plains: BiomeSpec = {
         }
       }
     }
-    return s.door ? [[s.door.out, [ai, aj]]] : undefined;
+    // The path leaves from the raised cottage floor (at most one step down), so the door never sits on a ledge.
+    return s.door ? [[s.door.out, [ai, aj], COTTAGE_H]] : undefined;
   },
   relief: (c) => {
     // Two gentle hills / plateaus away from the paths (1–2 voxels, stepped).

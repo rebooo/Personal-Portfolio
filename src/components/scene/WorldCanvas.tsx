@@ -38,7 +38,8 @@ export default function WorldCanvas() {
       // 'percentage' = PCFShadowMap (PCFSoftShadowMap was removed in recent three.js)
       shadows="percentage"
       dpr={[1, 1.75]}
-      gl={{ antialias: true, toneMapping: THREE.NeutralToneMapping }}
+      // stencil: the owner's see-through outline (features/Resident.tsx) masks itself out of his body.
+      gl={{ antialias: true, stencil: true, toneMapping: THREE.NeutralToneMapping }}
       onCreated={() => requestAnimationFrame(() => setSceneReady(true))}
       onPointerMissed={() => select(null)}
       aria-label="Interactive 3D map of portfolio chunks"

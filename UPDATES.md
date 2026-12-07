@@ -2,6 +2,13 @@
 
 ## 2026-12-06
 
+- Raised the plains cottage one block onto a level plot so its windows sit at the character's head height; its door path now steps down a single block, and biome extra routes may set a start height.
+- Made the About Me follow camera anticipate cover: it reads the character's upcoming route and turns before he walks behind the cottage or trees, reacts faster when he is hidden, and turns a little quicker.
+- Added a crisp white see-through outline of the character, in the spirit of Minecraft's glowing effect, that traces him only where walls, roofs or trees hide him while About Me is open; enabled the stencil buffer for it.
+- Kept the About Me character in sight: when trees, the cottage or another island hide him for a moment, the follow camera orbits or tilts slightly to the nearest clear view, and never while the visitor is steering.
+- Added a cinematic follow camera on About Me: it flies in on a soft spring, pushes in about 2x, and keeps the character centred in the space beside the drawer as he walks, idles and waves.
+- Hid the selection outline on About Me while the camera follows the character.
+- Taught the camera rig to glide its target height, so leaving the follow view eases back to the normal framing.
 - Fixed flickering stepping-stone tops by stacking the stone body under its grass or stone cap with no overlap.
 - Fixed path routing so winding paths reach solid prop clearings again; About Me, The Beacon and Summit regain their landing paths, and About Me its path lanterns.
 - Kept the plains pond shore off clearings, the cottage, and landing forecourts, shrinking the pond on crowded islands.

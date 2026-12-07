@@ -43,6 +43,8 @@ export function ChunkTile({ chunk, index }: Props) {
   const hovered = useWorldStore((s) => s.hoveredId === chunk.id);
   const selected = useWorldStore((s) => s.selectedId === chunk.id);
   const active = hovered || selected;
+  // While the camera follows the owner's character on this island, the selection outline would only get in the way.
+  const outlined = active && !(selected && chunk.avatar && !chunk.model);
 
   // Real layout: grid cell + jitter, elevation, and the tight bounds of the island's actual footprint.
   const layout = useMemo(() => chunkLayout(chunk), [chunk]);
@@ -162,7 +164,7 @@ export function ChunkTile({ chunk, index }: Props) {
         {/* Visual + outline ride the hover lift; the hit box stays put so it never jitters. */}
         <group ref={liftRef}>
           {visual}
-          <lineSegments geometry={outlineGeo} position={[boxCx, boxCenterY, boxCz]} visible={active}>
+          <lineSegments geometry={outlineGeo} position={[boxCx, boxCenterY, boxCz]} visible={outlined}>
             <lineBasicMaterial ref={outlineMat} color="#111111" transparent opacity={0.85} />
           </lineSegments>
         </group>

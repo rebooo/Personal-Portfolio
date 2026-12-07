@@ -3,7 +3,8 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COLUMNS as N, VOXEL } from '../../../data/loadChunks';
 import { boxesGeometry } from '../mesher';
-import { motionScale, sceneDt, sceneTime } from '../motion';
+import { useWorldStore } from '../../../state/useWorldStore';
+import { FUTURE_SAMPLES, motionScale, residentPose, sceneDt, sceneTime } from '../motion';
 import { CELL_EMPTY, columnToLocal, hashString, mulberry32, type ChunkData, type DecorBox, type Rng, type Vec3 } from '../voxel';
 
 /**
@@ -44,6 +45,91 @@ const BODY_R = 0.1;
 
 const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
 
+/** Spacing (world units along his route) of the upcoming positions published for the follow camera (≈ 0.8 s each). */
+const FUTURE_STEP = 0.35;
+/** Opacity of the see-through outline while the camera follows him (0 = off). */
+const OUTLINE = 1;
+/** Outline thickness in CSS px (each body box is grown by this much at the current zoom). */
+const OUTLINE_PX = 1.6;
+/**
+ * The outline only shows where something stands at least this far in front of him (world units, plus a couple of
+ * pixels' worth at the current zoom), so the ground at his feet never draws it.
+ */
+const OUTLINE_BIAS = 0.06;
+
+/**
+ * See-through outline, in the spirit of Minecraft's glowing effect: a crisp white contour of him that shows through
+ * walls, roofs and canopies, and nowhere else.
+ *
+ *  1. Mask: his real body boxes mark the stencil (no colour, no depth) – the outline never covers him.
+ *  2. Outline: every body box, grown by ~1.6 px at the current zoom, is drawn white wherever the stencil is still
+ *     clear AND the world's depth is in FRONT of it (depth test "greater"). Increment-on-pass keeps each pixel to a
+ *     single draw, so it can fade without overlaps doubling up.
+ *
+ * Grown boxes stay boxes, so corners are crisp and the line keeps a steady width. Needs a stencil buffer (WorldCanvas).
+ */
+const maskMaterial = new THREE.MeshBasicMaterial({
+  colorWrite: false,
+  depthTest: false,
+  depthWrite: false,
+  stencilWrite: true,
+  stencilRef: 1,
+  stencilFunc: THREE.AlwaysStencilFunc,
+  stencilZPass: THREE.ReplaceStencilOp,
+});
+const outlineMaterial = new THREE.ShaderMaterial({
+  uniforms: { uColor: { value: new THREE.Color(0xffffff) }, uAlpha: { value: 0 }, uGrow: { value: 0.02 }, uBias: { value: OUTLINE_BIAS } },
+  vertexShader: /* glsl */ `
+    attribute vec3 aCenter;
+    uniform float uGrow;
+    uniform float uBias;
+    void main() {
+      vec3 p = position + sign(position - aCenter) * uGrow;
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      mv.z += uBias; // pull it towards the camera: only real cover, not the ground at his feet, reveals it
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform vec3 uColor;
+    uniform float uAlpha;
+    void main() {
+      gl_FragColor = vec4(uColor, uAlpha);
+      #include <colorspace_fragment>
+    }`,
+  transparent: true,
+  side: THREE.DoubleSide,
+  depthFunc: THREE.GreaterDepth,
+  depthWrite: false,
+  stencilWrite: true,
+  stencilRef: 0,
+  stencilFunc: THREE.EqualStencilFunc,
+  stencilZPass: THREE.IncrementStencilOp,
+});
+/** Opaque pass: world (0) → stencil mask → his body. The outline is transparent: after the water (1) and glows (3). */
+const MASK_ORDER = 10;
+const BODY_ORDER = 11;
+const OUTLINE_ORDER = 4;
+
+/** Every box of a part as separate box geometry, each vertex tagged with its box's centre (for growing it). */
+function hullGeometry(boxes: DecorBox[]) {
+  const pos: number[] = [];
+  const centre: number[] = [];
+  for (const bx of boxes) {
+    const g = new THREE.BoxGeometry(bx.s[0], bx.s[1], bx.s[2]).toNonIndexed();
+    g.translate(bx.p[0], bx.p[1], bx.p[2]);
+    const arr = g.getAttribute('position').array;
+    for (let n = 0; n < arr.length; n += 3) {
+      pos.push(arr[n], arr[n + 1], arr[n + 2]);
+      centre.push(bx.p[0], bx.p[1], bx.p[2]);
+    }
+    g.dispose();
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('aCenter', new THREE.Float32BufferAttribute(centre, 3));
+  return geo;
+}
+
 const b = (p: Vec3, s: Vec3, c: number): DecorBox => ({ p, s, c });
 
 /** Body parts, each authored around its own pivot (hips, shoulders, neck) so it can swing. */
@@ -65,11 +151,13 @@ function buildParts() {
     b([0.045, 0.095, 0.101], [0.032, 0.04, 0.004], EYES),
     b([-0.045, 0.095, 0.101], [0.032, 0.04, 0.004], EYES),
   ];
+  // The outline traces the solid volumes only (skin, hair, hoodie), not the paper-thin eyes or zip.
+  const solid = (boxes: DecorBox[]) => boxes.filter((bx) => Math.min(...bx.s) > 0.01);
   return {
-    leg: boxesGeometry(leg)!,
-    arm: boxesGeometry(arm)!,
-    torso: boxesGeometry(torso)!,
-    head: boxesGeometry(head)!,
+    leg: { body: boxesGeometry(leg)!, hull: hullGeometry(solid(leg)) },
+    arm: { body: boxesGeometry(arm)!, hull: hullGeometry(solid(arm)) },
+    torso: { body: boxesGeometry(torso)!, hull: hullGeometry(solid(torso)) },
+    head: { body: boxesGeometry(head)!, hull: hullGeometry(solid(head)) },
   };
 }
 
@@ -330,7 +418,20 @@ const dampAngle = (a: number, c: number, lambda: number, dt: number) => {
 
 export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
   const parts = useMemo(buildParts, []);
-  useEffect(() => () => Object.values(parts).forEach((g) => g.dispose()), [parts]);
+  useEffect(
+    () => () =>
+      Object.values(parts).forEach((g) => {
+        g.body.dispose();
+        g.hull.dispose();
+      }),
+    [parts],
+  );
+  useEffect(
+    () => () => {
+      if (residentPose.chunkId === seed) residentPose.ready = false;
+    },
+    [seed],
+  );
 
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
@@ -360,7 +461,7 @@ export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
     };
   }, [data, seed]);
 
-  useFrame(() => {
+  useFrame((state) => {
     const g = root.current;
     const s = sim;
     if (!s || !g || !body.current || !head.current || !armL.current || !armR.current || !legL.current || !legR.current) return;
@@ -386,6 +487,19 @@ export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
       };
       const p = at(s.t);
       const ahead = at(s.t + 0.18);
+      // Where he will be over the next few seconds, so the camera can turn before he walks behind something.
+      let count = 0;
+      for (let n = 1; n <= FUTURE_SAMPLES && s.t < total; n++) {
+        const q = at(s.t + n * FUTURE_STEP);
+        const c = cellOf(q[0], q[1]);
+        const f = residentPose.future;
+        f[count * 3] = q[0];
+        f[count * 3 + 1] = c >= 0 ? data.heights[c] * VOXEL : s.y;
+        f[count * 3 + 2] = q[1];
+        count++;
+        if (s.t + n * FUTURE_STEP >= total) break;
+      }
+      residentPose.futureCount = count;
       s.x = p[0];
       s.z = p[1];
       if (Math.hypot(ahead[0] - p[0], ahead[1] - p[1]) > 1e-3) goalYaw = yawTo(p, ahead);
@@ -395,6 +509,7 @@ export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
         s.t = 0;
       }
     } else {
+      residentPose.futureCount = 0;
       s.t += dt;
       goalYaw = a.face;
       if (s.t >= a.dur) {
@@ -420,6 +535,19 @@ export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
     w.look = THREE.MathUtils.damp(w.look, pose === 'look' || pose === 'wave' ? 1 : 0, 3, dt);
     w.wave = THREE.MathUtils.damp(w.wave, cur.kind === 'idle' && pose === 'wave' && s.t > 0.6 && s.t < cur.dur - 0.8 ? 1 : 0, 5, dt);
 
+    // Published for the About Me follow camera.
+    Object.assign(residentPose, { chunkId: seed, x: s.x, y: s.y, z: s.z, yaw: s.yaw, walk: w.walk, ready: true });
+
+    // The see-through outline fades in only while the camera follows him; its width is fixed in screen pixels.
+    const u = outlineMaterial.uniforms;
+    const goal = useWorldStore.getState().selectedId === seed ? OUTLINE : 0;
+    u.uAlpha.value = ms === 0 ? goal : THREE.MathUtils.damp(u.uAlpha.value, goal, 4, sceneDt.current);
+    if (Math.abs(u.uAlpha.value - goal) < 0.005) u.uAlpha.value = goal;
+    outlineMaterial.visible = u.uAlpha.value > 0;
+    const zoom = Math.max(1, state.camera.zoom);
+    u.uGrow.value = OUTLINE_PX / zoom;
+    u.uBias.value = OUTLINE_BIAS + 4 / zoom;
+
     s.stride += dt * STRIDE * w.walk;
     const swing = Math.sin(s.stride) * w.walk;
     const warmWiggle = Math.sin(time * 3.1) * 0.08 * w.warm;
@@ -439,7 +567,13 @@ export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
 
   if (!sim) return null;
 
-  const mesh = (geometry: THREE.BufferGeometry) => <mesh geometry={geometry} material={material} castShadow raycast={() => null} />;
+  const mesh = (part: { body: THREE.BufferGeometry; hull: THREE.BufferGeometry }) => (
+    <>
+      <mesh geometry={part.body} material={maskMaterial} renderOrder={MASK_ORDER} raycast={() => null} />
+      <mesh geometry={part.hull} material={outlineMaterial} renderOrder={OUTLINE_ORDER} frustumCulled={false} raycast={() => null} />
+      <mesh geometry={part.body} material={material} renderOrder={BODY_ORDER} castShadow raycast={() => null} />
+    </>
+  );
 
   return (
     <group ref={root}>

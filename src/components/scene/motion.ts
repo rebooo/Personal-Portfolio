@@ -23,6 +23,27 @@ export const sceneDt = { current: 0.016 };
  */
 export const chunkOffsets = new Map<string, { y: number; ready: boolean }>();
 
+/** How many upcoming positions of the character are published (see `residentPose.future`). */
+export const FUTURE_SAMPLES = 4;
+
+/**
+ * Live pose of the owner's character (written by `Resident` every frame, read by the follow camera). Coordinates are
+ * island-local (add the chunk's layout origin); they leave out the island bob and hover lift so the camera stays calm.
+ * `yaw` is the heading (0 = +z), `walk` the 0..1 walk blend. `ready` is false until the character has been placed.
+ */
+export const residentPose = {
+  chunkId: '',
+  x: 0,
+  y: 0,
+  z: 0,
+  yaw: 0,
+  walk: 0,
+  ready: false,
+  /** Upcoming feet positions along his current walk (x, y, z triples, nearest first; `futureCount` are valid). */
+  future: new Float32Array(FUTURE_SAMPLES * 3),
+  futureCount: 0,
+};
+
 /** Longest frame delta we ever simulate (tab switches / long GC pauses). */
 export const MAX_DT = 0.1;
 

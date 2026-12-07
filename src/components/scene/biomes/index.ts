@@ -126,7 +126,7 @@ export function generateChunk(chunk: Chunk): ChunkData {
     const from = landingInner(l.side, l.a);
     c.route(from, [ai, aj], spec.path, LANDING_H);
   }
-  for (const [a, b] of extra) c.route(a, b, spec.path);
+  for (const [a, b, h] of extra) c.route(a, b, spec.path, h);
 
   // 4. hills / plateaus / terraces (they avoid paths and structures), then cliff ledges along the rim
   spec.relief?.(c);
