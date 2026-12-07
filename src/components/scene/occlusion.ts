@@ -154,19 +154,31 @@ function blocked(px: number, py: number, pz: number, dx: number, dy: number, dz:
   return false;
 }
 
-/** Sample heights on the character (head, torso, legs) and how much each counts towards "visible". */
-const SAMPLES: [number, number][] = [
-  [0.54, 0.45],
-  [0.33, 0.35],
-  [0.14, 0.2],
+/**
+ * Sample points on the character: height above his feet, sideways offset along the screen's right (so the edges of
+ * his head and body count too), and how much each counts towards "visible". The weights add up to 1.
+ */
+const SAMPLES: [number, number, number][] = [
+  [0.54, 0, 0.2],
+  [0.54, 0.08, 0.1],
+  [0.54, -0.08, 0.1],
+  [0.33, 0, 0.16],
+  [0.33, 0.09, 0.1],
+  [0.33, -0.09, 0.1],
+  [0.14, 0.04, 0.12],
+  [0.14, -0.04, 0.12],
 ];
 
 /**
  * 0..1: how much of a character standing with his feet at (x, y, z) a camera looking along `-dir` can see
- * (`dir` = unit vector from the scene towards the camera).
+ * (`dir` = unit vector from the scene towards the camera). 1 = fully in view.
  */
 export function characterVisibility(x: number, y: number, z: number, dx: number, dy: number, dz: number): number {
+  // Screen right on the ground plane (perpendicular to the view direction).
+  const len = Math.hypot(dx, dz) || 1;
+  const rx = dz / len;
+  const rz = -dx / len;
   let seen = 0;
-  for (const [h, w] of SAMPLES) if (!blocked(x, y + h, z, dx, dy, dz)) seen += w;
+  for (const [h, side, w] of SAMPLES) if (!blocked(x + rx * side, y + h, z + rz * side, dx, dy, dz)) seen += w;
   return seen;
 }

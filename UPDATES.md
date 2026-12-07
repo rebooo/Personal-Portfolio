@@ -2,6 +2,9 @@
 
 ## 2026-12-06
 
+- Turned the About Me follow camera's line-of-sight moves into small, smooth adjustments: at most ~36° each and never beyond 60° of its home angle, only when he is mostly hidden (a hidden foot or shoulder is fine), drifting back home once that view shows him well; no more half turns.
+- Smoothed the About Me follow camera further: gentler turns (peak under 40°/s), no see-sawing (a turn under way keeps its direction and turning back costs extra), small partial cover must last 0.3 s before it reacts, and the walk lead swings round slowly when he changes direction.
+- Made the About Me follow camera react the moment any part of the character is hidden: visibility now samples his full width, checks run 20× a second (also mid-turn, re-aiming without a jerk), turns ease in and out along a smooth S-curve (halfway through a 45° turn at ~0.7 s, peaking around 45°/s), and it resumes 1 s after the visitor stops steering.
 - Raised the plains cottage one block onto a level plot so its windows sit at the character's head height; its door path now steps down a single block, and biome extra routes may set a start height.
 - Made the About Me follow camera anticipate cover: it reads the character's upcoming route and turns before he walks behind the cottage or trees, reacts faster when he is hidden, and turns a little quicker.
 - Added a crisp white see-through outline of the character, in the spirit of Minecraft's glowing effect, that traces him only where walls, roofs or trees hide him while About Me is open; enabled the stencil buffer for it.

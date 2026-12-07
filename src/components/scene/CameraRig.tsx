@@ -38,7 +38,7 @@ const FOLLOW_ZOOM = 2;
 /** …but never closer than this fraction of the user's own zoom-in limit. */
 const FOLLOW_ZOOM_CAP = 0.85;
 /** Critically damped follow spring (rad/s): gentle while tracking, a little brisker while flying in. */
-const FOLLOW_OMEGA = 2.2;
+const FOLLOW_OMEGA = 1.9;
 const ENTRY_OMEGA = 3.4;
 /** Seconds over which the fly-in stiffness relaxes into the tracking stiffness. */
 const ENTRY_S = 1.8;
@@ -46,22 +46,47 @@ const FOLLOW_ZOOM_LAMBDA = 2.8; // ≈ 1.1 s push-in
 /** Height above his feet that is kept centred (about mid-torso). */
 const BODY_MID = 0.32;
 /** How far ahead of a walking character the camera leads, so he walks into the frame rather than out of it. */
-const LEAD = 0.3;
-/** He counts as visible when at least this much of him (head 0.45, torso 0.35, legs 0.2) is in clear view. */
-const VIS_OK = 0.55;
-/** How long he must stay hidden before the camera reacts (brief passes behind a post are ignored). */
-const HIDDEN_S = 0.25;
-/** Upcoming route points (≈ 0.8 s apart) checked for cover ahead, so the camera turns BEFORE he walks behind it. */
+const LEAD = 0.2;
+/** The lead swings round slowly (1/s) when he turns a corner or about-turns, so the frame never lurches sideways. */
+const LEAD_LAMBDA = 1.2;
+/**
+ * How much of him counts as "well in view" (head and most of the body; a hidden foot or shoulder is fine – the
+ * see-through outline covers the rest). Sample weights in occlusion.ts add up to 1.
+ */
+const VIS_OK = 0.7;
+/** Mostly hidden (less than this much of him in view): adjust at once. */
+const VIS_POOR = 0.45;
+/** In between (partly hidden): adjust only once it lasts this long, so a passing branch never moves the camera. */
+const PARTIAL_S = 0.4;
+/** Upcoming route points (≈ 0.8 s apart) checked for cover ahead, so the camera adjusts BEFORE he walks behind it. */
 const LOOKAHEAD = 3;
-const VIS_CHECK_S = 0.1;
-/** Look for a clear view this far around (degrees), nearest first; tilting up costs twice as much as orbiting. */
-const ORBIT_STEPS = [0, 15, 30, 45, 60, 80, 100, 125, 150, 180];
-/** Critically damped orbit spring (rad/s): peaks around 35°/s for a 60° move, settling in ~2 s. */
-const ORBIT_OMEGA = 1.8;
-/** After an automatic orbit, wait this long before another (no ping-pong along a row of trees). */
-const ORBIT_COOLDOWN_S = 1;
+/** Line-of-sight check interval (s): a handful of rays, cheap enough to run ~20× a second. */
+const VIS_CHECK_S = 0.05;
+/** Small adjustments only (degrees per move, nearest first); tilting up costs twice as much as orbiting. */
+const ORBIT_STEPS = [0, 8, 15, 22, 30, 36];
+/** The view never wanders further than this (degrees) from its home angle (where following began, or where the
+ *  visitor last left it), so adjustments can never add up to a half turn. */
+const HOME_RANGE = 60;
+/** Cost per degree away from home: among equally good views, the one nearer home wins. */
+const HOME_COST = 0.35;
+/** Small extra cost (degrees) for turning back against the previous adjustment, so nothing see-saws. */
+const REVERSE_COST = 8;
+/** Once home shows him well (and where he is heading) for this long, drift back to it. */
+const HOME_RETURN_S = 2.5;
+/**
+ * Orbit easing. The camera follows a soft "aim" that itself eases towards the chosen view (AIM_LAMBDA, 1/s), through a
+ * critically damped spring (ORBIT_OMEGA, rad/s). The two together give an S-curve: each adjustment gathers speed
+ * gently, glides, and settles without a kick at the start or an overshoot at the end. A 20° adjustment peaks around
+ * 17°/s and is 90 % done at ~1.7 s.
+ */
+const ORBIT_OMEGA = 3;
+const AIM_LAMBDA = 3.5;
+/** After an adjustment made AHEAD of time (or a drift home), wait this long before the next one of those. */
+const ORBIT_COOLDOWN_S = 1.2;
+/** After a search finds nothing better, wait this long before searching again. */
+const SEARCH_RETRY_S = 0.5;
 /** Never orbit on its own while the visitor is turning the view, nor for this long after. */
-const USER_GRACE_MS = 2500;
+const USER_GRACE_MS = 1000;
 /** Zoom-out limit relative to the fit zoom: far enough to reveal the sea of clouds around the archipelago. */
 export const MIN_FACTOR = 0.32;
 const MAX_FACTOR = 4.5; // chunks are bigger and carry fine detail: allow a closer look
@@ -192,16 +217,15 @@ function desiredTarget(f: Frame, cam: THREE.Camera, target: THREE.Vector3, zoom:
   return out.set(f.cx + out.x, f.cz + out.y);
 }
 
-/** Where the owner's character is (mid-torso, leading slightly while he walks); the island centre until he is placed. */
-function residentGoal(id: string | null, out: THREE.Vector3): THREE.Vector3 {
+/** Where the owner's character is (mid-torso, plus the smoothed lead); the island centre until he is placed. */
+function residentGoal(id: string | null, lead: THREE.Vector2, out: THREE.Vector3): THREE.Vector3 {
   const chunk = getChunk(id);
   if (!chunk) return out.set(worldBox.cx, TARGET_Y, worldBox.cz);
   const l = chunkLayout(chunk);
   if (!residentPose.ready || residentPose.chunkId !== chunk.id) return out.set(l.cx, TARGET_Y, l.cz);
   const [ox, oy, oz] = l.origin;
   const p = residentPose;
-  const lead = LEAD * p.walk;
-  return out.set(ox + p.x + Math.sin(p.yaw) * lead, oy + p.y + BODY_MID, oz + p.z + Math.cos(p.yaw) * lead);
+  return out.set(ox + p.x + lead.x, oy + p.y + BODY_MID, oz + p.z + lead.y);
 }
 
 /** World position of the character's feet (no lead), or null until he has been placed. */
@@ -222,31 +246,49 @@ const visibleFrom = (p: THREE.Vector3, az: number, polar: number) => {
   return characterVisibility(p.x, p.y, p.z, _dir.x, _dir.y, _dir.z);
 };
 
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+
 /**
- * The cheapest nearby view (azimuth, polar) that keeps the longest possible run of `pts` (where he is, then where he is
- * about to walk, nearest first) in clear view, and at least `minRun` of them: small orbits first, then a slight tilt
- * up, preferring the direction the camera last turned. With `current` set (he is hidden right now) and no clear view
- * anywhere, it falls back to the view that shows clearly more of him.
+ * The cheapest small adjustment (azimuth, polar) that keeps the longest possible run of `pts` (where he is, then where
+ * he is about to walk, nearest first) well in view, and at least `minRun` of them. Only small turns (ORBIT_STEPS) and
+ * a slight tilt up are considered, never further than HOME_RANGE from home, and views nearer home are preferred. With
+ * `current` set (he is hidden right now) and no good view in reach, it falls back to the one that shows clearly more of
+ * him – or nothing, and the camera simply holds.
  */
-function findClearView(pts: THREE.Vector3[], minRun: number, az: number, polar: number, sign: number, current: number | null) {
+function findClearView(
+  pts: THREE.Vector3[],
+  minRun: number,
+  az: number,
+  polar: number,
+  sign: number,
+  homeAz: number,
+  current: number | null,
+  here = false,
+  lock = false,
+) {
   const cands: { az: number; polar: number; cost: number }[] = [];
   const polars = polar - POLAR_MIN > THREE.MathUtils.degToRad(2) ? [polar, POLAR_MIN] : [polar];
+  const range = THREE.MathUtils.degToRad(HOME_RANGE);
   for (const p of polars) {
     for (const deg of ORBIT_STEPS) {
       const tilt = Math.abs(THREE.MathUtils.radToDeg(polar - p));
-      if (deg === 0 && tilt === 0) continue;
-      for (const sg of deg === 0 || deg === 180 ? [sign] : [sign, -sign]) {
-        // A hair of extra cost for turning against the last direction keeps successive moves consistent.
-        cands.push({ az: az + sg * THREE.MathUtils.degToRad(deg), polar: p, cost: deg + 2 * tilt + (sg === sign ? 0 : 0.5) });
+      if (deg === 0 && tilt === 0 && !here) continue; // `here`: mid-turn, simply stopping where it is is an option
+      // `lock` (mid-turn): keep turning the same way, or stop.
+      for (const sg of deg === 0 || lock ? [sign] : [sign, -sign]) {
+        const cAz = az + sg * THREE.MathUtils.degToRad(deg);
+        const fromHome = Math.abs(wrapAngle(cAz - homeAz));
+        if (fromHome > range) continue;
+        const cost = deg + 2 * tilt + (sg === sign ? 0 : REVERSE_COST) + HOME_COST * THREE.MathUtils.radToDeg(fromHome);
+        cands.push({ az: cAz, polar: p, cost });
       }
     }
   }
   cands.sort((a, b) => a.cost - b.cost);
-  // One pass: per candidate, how many points in a row stay visible; keep the cheapest view for a longer run.
+  // One pass: per candidate, how many points in a row stay well in view; keep the cheapest view for a longer run.
   let pick: (typeof cands)[number] | null = null;
   let pickRun = minRun - 1;
   let best: (typeof cands)[number] | null = null;
-  let bestVis = (current ?? Infinity) + 0.3;
+  let bestVis = (current ?? Infinity) + 0.15;
   for (const c of cands) {
     let run = 0;
     while (run < pts.length) {
@@ -258,8 +300,8 @@ function findClearView(pts: THREE.Vector3[], minRun: number, az: number, polar: 
       if (v < VIS_OK) break;
       run++;
     }
-    // A longer run is worth at most ~40° more of turning per extra point covered.
-    if (run > pickRun && (!pick || c.cost <= pick.cost + 40 * (run - pickRun))) {
+    // A longer run is worth at most ~15° more of turning per extra point covered.
+    if (run > pickRun && (!pick || c.cost <= pick.cost + 15 * (run - pickRun))) {
       pick = c;
       pickRun = run;
       if (run === pts.length) break;
@@ -304,13 +346,25 @@ export function CameraRig() {
     pos: new THREE.Vector3(),
     vel: new THREE.Vector3(),
     entry: 0,
-    /** Line of sight: seconds he has been hidden, time to the next check, and the automatic orbit (if any). */
-    hidden: 0,
+    /** Line of sight: time to the next check / search, the anticipation cooldown, and the automatic orbit. */
     check: 0,
+    retry: 0,
+    anticipated: false,
+    /** Seconds he has been partly hidden from the view being judged. */
+    partial: 0,
+    /** Home view: where following began or the visitor last left it; seconds it has shown him well. */
+    homeAz: 0,
+    homePolar: 0,
+    homeSet: false,
+    homeOk: 0,
+    /** Smoothed lead ahead of him (world xz). */
+    lead: new THREE.Vector2(),
     cooldown: 0,
     orbiting: false,
     goalAz: 0,
     goalPolar: 0,
+    aimAz: 0,
+    aimPolar: 0,
     vAz: 0,
     vPolar: 0,
     sign: 1,
@@ -422,68 +476,101 @@ export function CameraRig() {
   }, [selectedId, defaultCamera]);
 
   /**
-   * Line of sight while following: when trees, the cottage or another island hide him for a moment, orbit (or tilt up
-   * slightly) along a soft spring to the nearest view where he is in the clear, then hold that view.
+   * Line of sight while following: when trees, the cottage or another island hide most of him (or are about to, along
+   * his route), make a small, smooth adjustment (at most ~36°, never more than 60° from home) to a view where he is
+   * well in view; otherwise hold, and drift back home once it shows him well again.
    */
   const keepInSight = (cam: THREE.Camera, t: THREE.Vector3, dt: number) => {
     const fl = follow.current;
     const id = useWorldStore.getState().selectedId;
     if (interaction.active || performance.now() - interaction.lastEnd < USER_GRACE_MS) {
-      // The visitor is steering: never fight them.
+      // The visitor is steering: never fight them, and treat wherever they leave the view as its new home.
       fl.orbiting = false;
-      fl.hidden = 0;
       fl.vAz = fl.vPolar = 0;
+      fl.homeSet = false;
       return;
     }
     _off.copy(cam.position).sub(t);
     const r = _off.length();
     const az = Math.atan2(_off.x, _off.z);
     const polar = Math.acos(THREE.MathUtils.clamp(_off.y / r, -1, 1));
-
-    if (!fl.orbiting) {
-      fl.cooldown = Math.max(0, fl.cooldown - dt);
-      fl.check -= dt;
-      if (fl.check > 0) return;
-      fl.check = VIS_CHECK_S;
-      const feet = residentFeet(id, _feet);
-      if (!feet) return;
-      const seen = visibleFrom(feet, az, polar);
-      fl.hidden = seen < VIS_OK ? fl.hidden + VIS_CHECK_S : 0;
-      if (fl.cooldown > 0) return;
-
-      // Where he is about to walk (world space), nearest first.
-      const chunk = getChunk(id);
-      const future: THREE.Vector3[] = [];
-      if (chunk) {
-        const [ox, oy, oz] = chunkLayout(chunk).origin;
-        const f = residentPose.future;
-        for (let n = 0; n < Math.min(LOOKAHEAD, residentPose.futureCount); n++) {
-          future.push(_future[n].set(ox + f[n * 3], oy + f[n * 3 + 1], oz + f[n * 3 + 2]));
-        }
-      }
-      const reactive = fl.hidden >= HIDDEN_S;
-      // Anticipate: he is in view now, but the route ahead disappears behind something.
-      const blindAhead = seen >= VIS_OK && future.some((p) => visibleFrom(p, az, polar) < VIS_OK);
-      if (!reactive && !blindAhead) return;
-
-      // Ahead of time, only turn to a view that keeps him in sight on his way; when he is hidden, any clear view.
-      const view = findClearView([feet, ...future], reactive ? 1 : 2, az, polar, fl.sign, reactive ? seen : null);
-      fl.hidden = 0;
-      if (!view) {
-        fl.cooldown = ORBIT_COOLDOWN_S; // nowhere better nearby: try again in a moment
-        return;
-      }
-      fl.goalAz = view.az;
-      fl.goalPolar = THREE.MathUtils.clamp(view.polar, POLAR_MIN, POLAR_MAX);
-      const turn = Math.atan2(Math.sin(view.az - az), Math.cos(view.az - az));
-      if (Math.abs(turn) > 1e-3) fl.sign = Math.sign(turn);
-      fl.vAz = fl.vPolar = 0;
-      fl.orbiting = true;
+    if (!fl.homeSet) {
+      fl.homeAz = az;
+      fl.homePolar = polar;
+      fl.homeSet = true;
     }
 
-    // Glide around the target on a critically damped spring (eased start, no overshoot).
-    const dAz = Math.atan2(Math.sin(fl.goalAz - az), Math.cos(fl.goalAz - az));
-    const dPolar = fl.goalPolar - polar;
+    const startMove = (goalAz: number, goalPolar: number, anticipated: boolean) => {
+      fl.goalAz = goalAz;
+      fl.goalPolar = THREE.MathUtils.clamp(goalPolar, POLAR_MIN, POLAR_MAX);
+      const turn = wrapAngle(goalAz - az);
+      if (Math.abs(turn) > 1e-3) fl.sign = Math.sign(turn);
+      // From rest the aim starts where the camera is; mid-turn the aim and velocity carry on, so nothing jerks.
+      if (!fl.orbiting) {
+        fl.aimAz = az;
+        fl.aimPolar = polar;
+      }
+      fl.orbiting = true;
+      fl.anticipated = anticipated;
+      fl.partial = 0;
+      fl.homeOk = 0;
+    };
+
+    fl.cooldown = Math.max(0, fl.cooldown - dt);
+    fl.retry = Math.max(0, fl.retry - dt);
+    fl.check -= dt;
+    if (fl.check <= 0) {
+      fl.check = VIS_CHECK_S;
+      const feet = residentFeet(id, _feet);
+      if (feet) {
+        // Judge the view the camera is settling on: the current one, or the goal of an adjustment under way.
+        const jAz = fl.orbiting ? fl.goalAz : az;
+        const jPolar = fl.orbiting ? fl.goalPolar : polar;
+        const seen = visibleFrom(feet, jAz, jPolar);
+
+        // Where he is about to walk (world space), nearest first.
+        const chunk = getChunk(id);
+        const future: THREE.Vector3[] = [];
+        if (chunk) {
+          const [ox, oy, oz] = chunkLayout(chunk).origin;
+          const f = residentPose.future;
+          for (let n = 0; n < Math.min(LOOKAHEAD, residentPose.futureCount); n++) {
+            future.push(_future[n].set(ox + f[n * 3], oy + f[n * 3 + 1], oz + f[n * 3 + 2]));
+          }
+        }
+        // Mostly hidden: adjust at once (mid-adjustment too). Partly hidden: only once it lasts. Well in view but the
+        // route just ahead goes mostly out of sight: adjust ahead of time.
+        fl.partial = seen < VIS_OK ? fl.partial + VIS_CHECK_S : 0;
+        const hidden = fl.orbiting ? seen < VIS_POOR : seen < VIS_POOR || fl.partial >= PARTIAL_S;
+        const blindAhead =
+          !fl.orbiting && !hidden && fl.cooldown <= 0 && future.slice(0, 2).some((p) => visibleFrom(p, jAz, jPolar) < VIS_POOR);
+        if ((hidden || blindAhead) && fl.retry <= 0) {
+          const view = findClearView([feet, ...future], hidden ? 1 : 2, az, polar, fl.sign, fl.homeAz, hidden ? seen : null, fl.orbiting, fl.orbiting);
+          if (view) startMove(view.az, view.polar, !hidden);
+          else fl.retry = SEARCH_RETRY_S; // nothing better within a small adjustment: hold (the outline shows him)
+        } else if (!fl.orbiting && !hidden && fl.cooldown <= 0) {
+          // Drift back home once home shows him (and where he is heading) well for a while.
+          const away = Math.abs(wrapAngle(az - fl.homeAz)) > THREE.MathUtils.degToRad(6) || Math.abs(polar - fl.homePolar) > THREE.MathUtils.degToRad(2);
+          const homeGood = away && [feet, ...future].every((p) => visibleFrom(p, fl.homeAz, fl.homePolar) >= VIS_OK);
+          fl.homeOk = homeGood ? fl.homeOk + VIS_CHECK_S : 0;
+          if (fl.homeOk >= HOME_RETURN_S) {
+            const step = THREE.MathUtils.degToRad(ORBIT_STEPS[ORBIT_STEPS.length - 1]);
+            const back = THREE.MathUtils.clamp(wrapAngle(fl.homeAz - az), -step, step);
+            startMove(az + back, fl.homePolar, true);
+          }
+        }
+      }
+    }
+    if (!fl.orbiting) return;
+    if (!fl.orbiting) return;
+
+    // Glide: the aim eases towards the goal, and the camera follows the aim on a critically damped spring.
+    const wrap = wrapAngle;
+    const ease = 1 - Math.exp(-AIM_LAMBDA * dt);
+    fl.aimAz += wrap(fl.goalAz - fl.aimAz) * ease;
+    fl.aimPolar += (fl.goalPolar - fl.aimPolar) * ease;
+    const dAz = wrap(fl.aimAz - az);
+    const dPolar = fl.aimPolar - polar;
     let nAz = fl.goalAz;
     let nPolar = fl.goalPolar;
     if (!reducedRef.current) {
@@ -494,11 +581,17 @@ export function CameraRig() {
       nAz = az + fl.vAz * dt;
       nPolar = THREE.MathUtils.clamp(polar + fl.vPolar * dt, POLAR_MIN, POLAR_MAX);
     }
-    if (reducedRef.current || (Math.abs(dAz) < 0.002 && Math.abs(dPolar) < 0.002 && Math.abs(fl.vAz) < 0.01)) {
+    const settled =
+      Math.abs(wrap(fl.goalAz - az)) < 0.002 &&
+      Math.abs(fl.goalPolar - polar) < 0.002 &&
+      Math.abs(fl.vAz) < 0.005 &&
+      Math.abs(fl.vPolar) < 0.005;
+    if (reducedRef.current || settled) {
       nAz = fl.goalAz;
       nPolar = fl.goalPolar;
       fl.orbiting = false;
-      fl.cooldown = ORBIT_COOLDOWN_S;
+      fl.vAz = fl.vPolar = 0;
+      if (fl.anticipated) fl.cooldown = ORBIT_COOLDOWN_S;
     }
     viewDir(nAz, nPolar, _off).multiplyScalar(r);
     cam.position.copy(t).add(_off);
@@ -531,12 +624,22 @@ export function CameraRig() {
         fl.vel.set(0, 0, 0);
         fl.entry = 1;
         fl.active = true;
-        fl.hidden = 0;
         fl.check = 0;
+        fl.retry = 0;
         fl.cooldown = 0;
+        fl.partial = 0;
+        fl.homeSet = false;
+        fl.homeOk = 0;
         fl.orbiting = false;
+        fl.vAz = fl.vPolar = 0;
+        fl.lead.set(0, 0);
       }
-      const goal = residentGoal(store.selectedId, _resident);
+      // Lead a little ahead of him while he walks; the lead itself swings round slowly when he changes direction.
+      const p = residentPose;
+      const leadK = reducedRef.current ? 1 : 1 - Math.exp(-LEAD_LAMBDA * dt);
+      fl.lead.x += (Math.sin(p.yaw) * LEAD * p.walk - fl.lead.x) * leadK;
+      fl.lead.y += (Math.cos(p.yaw) * LEAD * p.walk - fl.lead.y) * leadK;
+      const goal = residentGoal(store.selectedId, fl.lead, _resident);
       if (reducedRef.current) {
         fl.pos.copy(goal);
         fl.vel.set(0, 0, 0);
