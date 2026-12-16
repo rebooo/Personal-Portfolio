@@ -37,7 +37,7 @@ export function TopHud() {
         <h1 className="maker-name">
           <button type="button" aria-label="About Jimmy He" onClick={() => { openList(null); select(about?.id ?? null); }}>
             <span className="portrait"><Stamp name="jimmy" /></span>
-            <span className="signature"><img src={wordmark} alt="Jimmy He" /><span>Software engineer</span></span>
+            <span className="signature"><img src={wordmark} alt="Jimmy He" /><span>Portfolio</span></span>
           </button>
         </h1>
         <div className="light-switch"><DayNightToggle /></div>

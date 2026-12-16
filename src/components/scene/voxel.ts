@@ -50,6 +50,7 @@ export interface VineStrand {
 export type Feature =
   | { kind: 'mill'; pos: Vec3 }
   | { kind: 'spillway'; pos: Vec3 }
+  | { kind: 'lavaFall'; pos: Vec3; yaw: number }
   /** Rising pixel smoke puffs. `pos` = emitter (chunk-local). */
   | { kind: 'smoke'; pos: Vec3; scale?: number }
   /** Beacon light beam starting at `pos`. */

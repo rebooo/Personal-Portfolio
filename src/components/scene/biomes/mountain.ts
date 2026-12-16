@@ -174,21 +174,24 @@ export const mountain: BiomeSpec = {
         }
       }
     }
-    // Stream: surface voxels, then down the cliff face and the underside, ending in a drip.
-    if (s.stream.length) {
-      s.stream.forEach(([i, j, h], n) => {
-        c.put(i, h - 1, j, LAVA[n % 2], { glow: true, phase: -(n + 1) * FLOW });
-        const [x, z] = columnToLocal(i, j);
-        c.lavaSurface.push([x, h * VOXEL, z]);
-      });
-      const [ei, ej, eh] = s.stream[s.stream.length - 1];
-      const n0 = s.stream.length + 1;
-      let step = 0;
-      for (let k = eh - 2; k >= -3; k--, step++) c.put(ei, k, ej, LAVA[step % 2], { glow: true, phase: -(n0 + step) * FLOW });
-      c.put(ei, -5, ej, LAVA[1], { glow: true, phase: -(n0 + step + 1) * FLOW }); // the drip
-      const [dx, dz] = columnToLocal(ei, ej);
-      c.lavaTips.push([dx, -5 * VOXEL, dz], [dx, -3 * VOXEL, dz]);
-    }
+    // Fill the risers as well as the treads so every step touches its upstream neighbour.
+    let level = POOL_H;
+    s.stream.forEach(([i, j, h], n) => {
+      const lip = Math.max(h, level - 1);
+      for (let k = h - 1; k < lip; k++) {
+        c.put(i, k, j, LAVA[n % 2], { glow: true, phase: -(n + 1) * FLOW });
+      }
+      const [x, z] = columnToLocal(i, j);
+      c.lavaSurface.push([x, lip * VOXEL, z]);
+      level = lip;
+      if (n !== s.stream.length - 1) return;
+      const out = outward(c, i, j);
+      if (!out) return;
+      const [dx, dz] = out;
+      // Embed the back of the curtain slightly into the lip to seal the join.
+      const pos: [number, number, number] = [x + dx * .36, level * VOXEL, z + dz * .36];
+      c.features.push({ kind: 'lavaFall', pos, yaw: Math.atan2(dx, dz) });
+    });
 
     // Glowing magma cracks running down the outer cliff walls (emissive veins that reuse the lava pulse, phase falls downhill).
     const rimCells: [number, number][] = [];
@@ -205,21 +208,28 @@ export const mountain: BiomeSpec = {
       const top = c.H[i][j] - 1;
       const bottom = -Math.min(7, 1 + Math.floor(c.rng() * 6));
       let n = 0;
+      let last = top;
       for (let k = top; k >= bottom; k--) {
         if (c.grid.kind(i, k, j) !== 1) break;
         c.put(i, k, j, LAVA[(n + (c.rng() < 0.3 ? 1 : 0)) % 2], { glow: true, phase: -n * FLOW * 0.6 });
+        last = k;
         // zig-zag along the face: hop to a neighbouring rim column that is still exposed
         if (c.rng() < 0.3) {
           const opts = N4.map(([di, dj]) => [i + di, j + dj] as [number, number]).filter(([a, b]) => c.inside(a, b) && outward(c, a, b) && c.grid.kind(a, k - 1, b) === 1 && !c.shape.pinned[a + b * N]);
           if (opts.length) {
-            [i, j] = opts[Math.floor(c.rng() * opts.length)];
+            const [a, b] = opts[Math.floor(c.rng() * opts.length)];
+            if (k > bottom && c.grid.kind(a, k, b) === 1) {
+              c.put(a, k, b, LAVA[n % 2], { glow: true, phase: -n * FLOW * 0.6 });
+              i = a;
+              j = b;
+            }
           }
         }
         n++;
       }
-      if (c.grid.kind(i, bottom - 1, j) === 0) {
+      if (n && c.grid.kind(i, last - 1, j) === 0) {
         const [x, z] = columnToLocal(i, j);
-        c.lavaTips.push([x, bottom * VOXEL, z]);
+        c.lavaTips.push([x, last * VOXEL, z]);
       }
     }
 

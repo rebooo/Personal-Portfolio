@@ -6,6 +6,7 @@ import { FloatingBook } from './FloatingBook';
 import { GlowSprites } from './Glows';
 import { AnvilGlow, BrazierFlames, CampfireFlames, FurnaceGlow, LanternGlow, TrophyCup } from './Props';
 import { Mill, Spillway } from './Skyworks';
+import { LavaFall } from './LavaFall';
 import { Smoke } from './Smoke';
 
 /**
@@ -16,6 +17,8 @@ function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
   switch (feature.kind) {
     case 'mill':
       return <Mill pos={feature.pos} />;
+    case 'lavaFall':
+      return <LavaFall pos={feature.pos} yaw={feature.yaw} />;
     case 'spillway':
       return <Spillway pos={feature.pos} />;
     case 'smoke':

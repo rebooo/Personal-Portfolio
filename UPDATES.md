@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+- Changed the top-left signature to Portfolio.
+- Connected Summit’s lava to the crater and replaced floating blocks with a tapered, animated flow and falling droplets.
 - Created the local Sky Post experiment and documented its scene and UI conventions.
 - Reframed the six islands with wider gaps, stepped elevations and varied cliff depths.
 - Replaced the continuous idle turn with a short sweep and added a reset view.
