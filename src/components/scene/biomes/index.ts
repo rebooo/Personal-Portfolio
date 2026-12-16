@@ -40,6 +40,8 @@ const cache = new Map<string, ChunkData>();
 
 function featureTop(f: Feature): number {
   switch (f.kind) {
+    case 'mill':
+      return f.pos[1] + 1.62;
     case 'smoke':
       return f.pos[1] + 0.3;
     case 'lantern':
@@ -153,7 +155,7 @@ export function generateChunk(chunk: Chunk): ChunkData {
   }
 
   // 6. tapered rocky underside that follows the mask
-  const depth = buildUnderside(c);
+  const depth = buildUnderside(c, chunk.biome === 'arcade' ? 0.58 : chunk.biome === 'plains' ? 0.75 : 1);
 
   // 7. biome detailing, then the chunk's prop (decorations avoid its clearing)
   spec.decorate(c);

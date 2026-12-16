@@ -7,9 +7,9 @@ import { motionScale, sceneDt, sceneTime } from './motion';
 import { generateChunk } from './biomes';
 import { mulberry32 } from './voxel';
 
-const DEBRIS_COLORS = [0x3a2d26, 0x5a463b, 0x2a2420, 0x6b4a2f, 0x4a3a30];
+const DEBRIS_COLORS = [0x534c70, 0x6a5870, 0x3c3a57, 0x976c58, 0x584367];
 /** Debris per chunk, gathered around its underside tips. */
-const DEBRIS_PER_CHUNK = 6;
+const DEBRIS_PER_CHUNK = 4;
 /** Sparse: the rising embers (LavaEmbers) carry most of the lava life; these are only the slow drips. */
 const EMBER_COUNT = 6;
 const BOB_AMP = 0.18;
@@ -46,7 +46,7 @@ function FloatingDebris() {
         const tip = tips[Math.floor(rng() * Math.min(tips.length, 5))];
         out.push({
           x: ox + tip[0] + (rng() - 0.5) * 3.2,
-          y: oy + tip[1] - 0.4 - rng() * 2.8,
+          y: oy + tip[1] - 0.35 - rng() * 1.55,
           z: oz + tip[2] + (rng() - 0.5) * 3.2,
           size: (0.1 + rng() * 0.2) * VOXEL * 2,
           speed: 0.35 + rng() * 0.55,

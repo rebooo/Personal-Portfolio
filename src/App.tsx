@@ -6,6 +6,7 @@ import { ControlsHint } from './components/ui/ControlsHint';
 import { ListViewModal } from './components/ui/ListViewModal';
 import { LoadingOverlay } from './components/ui/LoadingOverlay';
 import { MilestoneToast } from './components/ui/MilestoneToast';
+import { Stamp } from './components/ui/Stamp';
 import { TopHud } from './components/ui/TopHud';
 import { useWorldStore } from './state/useWorldStore';
 
@@ -22,11 +23,16 @@ function hasWebGL(): boolean {
 }
 
 function NoWebGLNote() {
+  const openList = useWorldStore(s => s.openList);
+  const selected = useWorldStore(s => !!s.selectedId);
+  const night = useWorldStore(s => s.isNight);
   return (
-    <div className="absolute inset-0 flex items-end justify-center p-6 pb-10">
-      <p className="max-w-md border-l-2 border-[#dda16b] bg-[#20322f] px-4 py-3 text-center text-sm text-slate-100">
-        3D isn’t available on this device (WebGL is disabled or unsupported), so here’s the list view instead.
-      </p>
+    <div className="paper-sky" data-night={night}>
+      {!selected && <div className="directory">
+        <Stamp name="compass" />
+        <p>3D isn’t available on this device. You can still explore every island through the timeline.</p>
+        <button type="button" onClick={() => openList('timeline')}>Explore the timeline</button>
+      </div>}
     </div>
   );
 }
@@ -42,7 +48,7 @@ export default function App() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="fixed inset-0 overflow-hidden bg-[#2f5f66]">
+      <div className="fixed inset-0 overflow-hidden bg-[#243853]">
         {webgl ? (
           <ErrorBoundary fallback={<NoWebGLNote />} onError={() => setWebgl(false)}>
             <div className="absolute inset-0">
@@ -61,7 +67,7 @@ export default function App() {
         <ChunkDrawer />
         <ListViewModal />
         <MilestoneToast />
-        <ControlsHint />
+        {webgl && sceneReady && <ControlsHint />}
       </div>
     </MotionConfig>
   );

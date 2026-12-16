@@ -5,8 +5,8 @@ import { brazier, crystals, rock, spot } from './decor';
 
 const BASE = 3; // plateau height (voxels)
 const IRON = [0xd8d8dc, 0xbfc2c8];
-const STONE_TIER = [0x8f9299, 0x80838a];
-const PLAZA = [0x5b5e66, 0x6a6d75];
+const STONE_TIER = [0x68a1ac, 0x447a90];
+const PLAZA = [0x648996, 0x638591];
 const WALL = [0x7d7f86, 0x6a6d75, 0x8a8d94];
 const CRACKED = [0x55585f, 0x4a4d54];
 const MOSS = [0x4a7a35, 0x3f6b2f];
@@ -103,10 +103,10 @@ export const beacon: BiomeSpec = {
   },
   relief: (c) => {
     const spots = c.scatter(2, 5, 3, undefined, (i, j) => Math.hypot(i - c.shape.cx, j - c.shape.cz) * 0.3);
-    spots.forEach(([i, j]) => c.hill(i, j, 1.6 + c.rng() * 0.6, 1, [0x62656c, 0x575a61]));
+    spots.forEach(([i, j]) => c.hill(i, j, 1.6 + c.rng() * 0.6, 1, [0x58798c, 0x547384]));
   },
-  top: (c, _i, _j) => (c.rng() < 0.5 ? 0x62656c : 0x575a61),
-  body: (c) => (c.rng() < 0.5 ? 0x5d5f66 : 0x6a6c73),
+  top: (c, _i, _j) => (c.rng() < 0.5 ? 0x58798c : 0x547384),
+  body: (c) => (c.rng() < 0.5 ? 0x49647c : 0x577189),
   decorate: (c) => {
     const s = st(c);
     const [pi, pj] = s.c;
@@ -175,9 +175,23 @@ export const beacon: BiomeSpec = {
     for (const [i, j] of c.scatter(3, 3, 2, (a, b) => Math.hypot(a - C[0], b - C[1]) > 4.4, (a, b) => -c.rim(a, b) * 0.4)) {
       const [cx, cy, cz] = spot(c, i, j, 0.12);
       crystals(c, [cx, cy, cz], c.rng() - 0.5, c.rng() - 0.5, 0.3, 4);
-      rock(c, [cx + 0.2, cy, cz + 0.1], 0.9, 0x575a61);
+      rock(c, [cx + 0.2, cy, cz + 0.1], 0.9, 0x547384);
       c.reserve(i, j);
     }
     sideCrystals(c, 6);
+    // Outgoing parcels and a red pillar box by the foot of the signal tower.
+    const [mx, my, mz] = c.surf(...c.anchor);
+    const bx = mx - 0.54;
+    c.box([bx, my + .44, mz], [.56, .88, .52], 0xc33836);
+    c.box([bx, my + .95, mz], [.66, .16, .62], 0xf45140);
+    c.box([bx, my + .66, mz + .27], [.38, .09, .03], 0x291e38);
+    c.box([bx, my + .4, mz + .27], [.27, .19, .035], 0xffe79b);
+    c.box([bx, my + .06, mz], [.62, .12, .6], 0x253348);
+    for (const dx of [.46, .92]) {
+      const h = dx < .5 ? .34 : .47;
+      c.box([mx + dx, my + h / 2, mz], [.4, h, .45], 0xca8444);
+      c.box([mx + dx, my + h / 2, mz], [.075, h + .02, .47], 0xffedbd);
+      c.box([mx + dx, my + h / 2, mz], [.42, h + .03, .08], 0xfad99a);
+    }
   },
 };

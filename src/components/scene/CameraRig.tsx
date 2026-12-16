@@ -9,12 +9,12 @@ import { chunkLayout, sceneExtents, worldYRange } from './layout';
 import { characterVisibility } from './occlusion';
 import { MAX_DT, interaction, residentPose, smoothstep01 } from './motion';
 
-// Initial (true-isometric-ish) viewing direction from the target to the camera.
-const DIR = new THREE.Vector3(1, 0.9, 1).normalize();
+// Opening view across both rows of islands.
+const DIR = new THREE.Vector3().setFromSphericalCoords(1, THREE.MathUtils.degToRad(51), THREE.MathUtils.degToRad(24));
 /** Orthographic camera distance from the target: far enough that the whole cloud field stays between the near and far planes. */
 const DIST = 160;
 const OFFSET = DIR.clone().multiplyScalar(DIST);
-/** Polar angle (from +y) of the initial view ≈ 57.5°; the user may only tilt a few degrees either way. */
+/** Polar angle (from +y) of the initial view 51°; the user may only tilt a few degrees either way. */
 const POLAR_MIN = THREE.MathUtils.degToRad(50);
 const POLAR_MAX = THREE.MathUtils.degToRad(64);
 
@@ -23,14 +23,14 @@ const POLAR_MAX = THREE.MathUtils.degToRad(64);
 const Y_RANGE = worldYRange();
 const Y_TOP = Y_RANGE.top + 0.35;
 const Y_BOTTOM = Y_RANGE.bottom - 0.35;
-const TARGET_Y = (Y_TOP + Y_BOTTOM) / 2;
+const TARGET_Y = (Y_TOP + Y_BOTTOM) / 2 + 1.15;
 
 const HUD_PAD = 130; // px reserved for HUD / breathing room when fitting vertically
 const NARROW = 768;
 const GLIDE_LAMBDA = 6.5; // ≈ 700 ms to settle
 /** Desktop drawer insets (px): it runs from below the top HUD to just above the bottom edge. */
-const DRAWER_TOP = 76;
-const DRAWER_BOTTOM = 12;
+const DRAWER_TOP = 94;
+const DRAWER_BOTTOM = 18;
 
 // ── About Me character follow ────────────────────────────────────────────────────────────────────────────────
 /** Follow zoom relative to the usual focused-chunk zoom: a gentle push-in that still shows the island around him. */
@@ -97,7 +97,7 @@ const MAX_FACTOR = 4.5; // chunks are bigger and carry fine detail: allow a clos
  */
 export const cameraFit = { current: 1 };
 
-const AUTO_ROTATE_SPEED = 0.35; // OrbitControls units (2π/60 rad/s per unit at 60 fps) ≈ 2°/s
+const AUTO_ROTATE_SPEED = 0.085; // OrbitControls units (2π/60 rad/s per unit at 60 fps) ≈ 0.5°/s
 const AUTO_RAMP_S = 0.6; // ramp to / from standstill
 const AUTO_RESUME_MS = 4000; // idle time after the last user interaction before drifting again
 
@@ -144,9 +144,11 @@ function computeFit(w: number, h: number): number {
       }
     }
   }
-  const margin = 1.08;
+  const margin = 1.03;
   const zx = w / (2 * ex * margin);
-  const zy = Math.max(100, h - HUD_PAD) / (2 * ey * margin);
+  // The top and bottom HUDs occupy the corners. Use that extra space on laptops,
+  // but keep the full projected vertical extent within tall displays.
+  const zy = Math.min(h - 12, Math.max(100, h - HUD_PAD) * 1.17) / (2 * ey * margin);
   return Math.max(4, Math.min(zx, zy));
 }
 
@@ -176,19 +178,25 @@ function frameFor(id: string | null, w: number, h: number, fit: number): Frame {
   const chunk = getChunk(id);
   if (!chunk) return { cx: worldBox.cx, cz: worldBox.cz, ty: TARGET_Y, zoom: fit, shiftPx: 0, shiftYPx: 0, follow: false };
   const l = chunkLayout(chunk);
-  const narrow = w < NARROW;
-  const drawerW = narrow ? 0 : Math.min(w * 0.46, 560);
+  const narrow = w < NARROW && (h > 570 || w <= h);
+  const short = w < NARROW && !narrow;
+  const drawerW = narrow ? 0 : short ? w * 0.52 : Math.min(w * 0.46, 560);
   const freeW = Math.max(200, w - drawerW);
-  // A focused chunk should fill ~60 % of the free area: its visual span is the footprint plus a little breathing room.
-  const span = Math.max(l.box.maxX - l.box.minX, l.box.maxZ - l.box.minZ, 5) * 1.7;
-  const wanted = Math.min((freeW * 0.6) / span, (Math.max(100, h - HUD_PAD) * 0.62) / span);
+  // Fit the highest prop and the tapered tip within the area left by the drawer.
+  const span = Math.max(l.box.maxX - l.box.minX, l.box.maxZ - l.box.minZ, 5) * 1.36;
+  const freeH = narrow ? h * 0.4 : short ? h : Math.max(100, h - HUD_PAD);
+  const wanted = Math.min((freeW * 0.83) / span, (freeH * 0.88) / Math.max(10, l.topY - l.bottomY));
   const zoom = THREE.MathUtils.clamp(wanted, fit, fit * MAX_FACTOR);
-  const frame = { cx: l.cx, cz: l.cz, ty: TARGET_Y, zoom, shiftPx: drawerW / 2, shiftYPx: 0, follow: false };
+  const frame = {
+    cx: l.cx, cz: l.cz, ty: (l.topY + l.bottomY) / 2, zoom,
+    shiftPx: drawerW / 2,
+    shiftYPx: narrow ? -0.30 * h : short ? 0 : (DRAWER_TOP - DRAWER_BOTTOM) / 2,
+    follow: false,
+  };
   if (!followsResident(id)) return frame;
   return {
     ...frame,
     zoom: Math.max(zoom, Math.min(zoom * FOLLOW_ZOOM, fit * MAX_FACTOR * FOLLOW_ZOOM_CAP)),
-    shiftYPx: narrow ? 0 : (DRAWER_TOP - DRAWER_BOTTOM) / 2,
     follow: true,
   };
 }
@@ -336,6 +344,9 @@ export function CameraRig() {
   const controlsRef = useRef<ComponentRef<typeof OrbitControls>>(null);
   const defaultCamera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const reset = useWorldStore(s => s.reset);
+  const lastReset = useRef(reset);
+  const resetting = useRef(false);
   const selectedId = useWorldStore((s) => s.selectedId);
 
   const frame = useRef<Frame>({ cx: worldBox.cx, cz: worldBox.cz, ty: TARGET_Y, zoom: 1, shiftPx: 0, shiftYPx: 0, follow: false });
@@ -372,6 +383,7 @@ export function CameraRig() {
   const placedFor = useRef<unknown>(null); // controls instance the initial placement was applied to
   const prevSel = useRef<string | null | undefined>(undefined);
   const prevFit = useRef(0);
+  const driftTime = useRef(0);
   const ramp = useRef(0); // 0..1 auto-rotate ramp
 
   const fit = useMemo(() => computeFit(size.width, size.height), [size.width, size.height]);
@@ -459,7 +471,14 @@ export function CameraRig() {
     controls.enablePan = selectedId === null; // while a chunk is framed, panning would fight the tracking
 
     if (previous === undefined) return; // initial placement is handled above
-    if (previous === selectedId) return;
+    const home = lastReset.current !== reset;
+    lastReset.current = reset;
+    if (previous === selectedId && !home) return;
+    resetting.current = home;
+    if (home) {
+      driftTime.current = 0;
+      if (reducedRef.current) cam.position.copy(controls.target).add(OFFSET);
+    }
 
     if (reducedRef.current) {
       gliding.current = false;
@@ -473,7 +492,20 @@ export function CameraRig() {
       controls.enabled = false; // no user input while gliding
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, defaultCamera]);
+  }, [selectedId, defaultCamera, reset]);
+
+  useLayoutEffect(() => {
+    const zoom = (event: Event) => {
+      const cam = camRef.current;
+      const controls = controlsRef.current;
+      if (!cam || !controls || !controls.enabled) return;
+      cam.zoom = THREE.MathUtils.clamp(cam.zoom * (event as CustomEvent<number>).detail, controls.minZoom, controls.maxZoom);
+      cam.updateProjectionMatrix();
+      interaction.lastEnd = performance.now();
+    };
+    window.addEventListener('map-zoom', zoom);
+    return () => window.removeEventListener('map-zoom', zoom);
+  }, []);
 
   /**
    * Line of sight while following: when trees, the cottage or another island hide most of him (or are about to, along
@@ -561,7 +593,6 @@ export function CameraRig() {
         }
       }
     }
-    if (!fl.orbiting) return;
     if (!fl.orbiting) return;
 
     // Glide: the aim eases towards the goal, and the camera follows the aim on a critically damped spring.
@@ -667,6 +698,19 @@ export function CameraRig() {
       moveTo(cam, t, g.x, g.y, f.ty);
       cam.lookAt(t);
     } else if (gliding.current) {
+      if (resetting.current) {
+        const az = controls.getAzimuthalAngle();
+        const polar = controls.getPolarAngle();
+        const turn = wrapAngle(Math.atan2(DIR.x, DIR.z) - az);
+        const tilt = Math.acos(DIR.y) - polar;
+        const k = 1 - Math.exp(-GLIDE_LAMBDA * dt);
+        viewDir(az + turn * k, polar + tilt * k, _off);
+        cam.position.copy(t).addScaledVector(_off, DIST);
+        if (Math.abs(turn) + Math.abs(tilt) < 0.002) {
+          cam.position.copy(t).add(OFFSET);
+          resetting.current = false;
+        }
+      }
       cam.zoom = THREE.MathUtils.damp(cam.zoom, f.zoom, GLIDE_LAMBDA, dt);
       cam.updateProjectionMatrix();
       // The goal depends on the live zoom (shift in px → world units), so it is recomputed every frame.
@@ -679,7 +723,7 @@ export function CameraRig() {
         THREE.MathUtils.damp(t.y, f.ty, GLIDE_LAMBDA, dt),
       );
       if (
-        Math.abs(t.x - g.x) < 0.004 &&
+        !resetting.current && Math.abs(t.x - g.x) < 0.004 &&
         Math.abs(t.z - g.y) < 0.004 &&
         Math.abs(t.y - f.ty) < 0.004 &&
         Math.abs(cam.zoom - f.zoom) < f.zoom * 0.002
@@ -727,7 +771,10 @@ export function CameraRig() {
       ramp.current += THREE.MathUtils.clamp(goal - ramp.current, -step, step);
       controls.autoRotate = true;
       // OrbitControls advances a fixed angle per update(); scale by dt so the speed is frame-rate independent.
-      controls.autoRotateSpeed = AUTO_ROTATE_SPEED * smoothstep01(ramp.current) * dt * 60;
+      // A slow arc keeps the front of the landmarks legible while idle.
+      const stepTime = smoothstep01(ramp.current) * dt;
+      driftTime.current += stepTime;
+      controls.autoRotateSpeed = AUTO_ROTATE_SPEED * Math.cos(driftTime.current * 0.105) * stepTime * 60;
     }
   });
 

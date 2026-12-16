@@ -48,6 +48,8 @@ export interface VineStrand {
  * component in `features/` and one case in `features/index.tsx`; any biome can then emit it.
  */
 export type Feature =
+  | { kind: 'mill'; pos: Vec3 }
+  | { kind: 'spillway'; pos: Vec3 }
   /** Rising pixel smoke puffs. `pos` = emitter (chunk-local). */
   | { kind: 'smoke'; pos: Vec3; scale?: number }
   /** Beacon light beam starting at `pos`. */

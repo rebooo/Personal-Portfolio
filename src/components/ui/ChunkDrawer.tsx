@@ -6,6 +6,7 @@ import { useDialog } from '../../hooks/useDialog';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useWorldStore } from '../../state/useWorldStore';
 import type { Chunk } from '../../types/chunk';
+import { Stamp } from './Stamp';
 import { CategoryBadge } from './CategoryBadge';
 import {
   ArrowLeftIcon,
@@ -89,7 +90,7 @@ export function ChunkDrawer() {
         >
           <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
             <div className="flex flex-wrap items-center gap-3">
-              <CategoryBadge category={chunk.category} />
+              <Stamp name={chunk.biome} /><CategoryBadge category={chunk.category} />
               {chunk.date && (
                 <time dateTime={chunk.date} className="font-pixel text-[11px] uppercase tracking-wider text-slate-300">
                   {formatDate(chunk.date)}
@@ -107,7 +108,7 @@ export function ChunkDrawer() {
             </button>
           </div>
 
-          <div className="glass-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
+          <div key={chunk.id} className="glass-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
             <motion.div
               key={chunk.id}
               initial={{ opacity: 0, y: 8 }}

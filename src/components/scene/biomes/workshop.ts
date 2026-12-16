@@ -7,10 +7,10 @@ import { IRON, WOOD, WOOD_DARK, barrel, crate, rock, spot, stack } from './decor
 const SAND_TOP = [0xc49a6c, 0xd8b48a, 0xe0c096];
 const SANDSTONE = [0xb98a5c, 0xa8784e, 0xc49a6c];
 const FURNACE_STONE = [0x7a7d85, 0x6e717a, 0x868992];
-const BRICK = [0x8a4b3a, 0x6e3b2e];
+const BRICK = [0xb64730, 0x903b30];
 const CACTUS = [0x4f8f3a, 0x3f7a2a];
 const PATH = [0xb9a37a, 0xa89268, 0x9a8a68, 0xc2ad84];
-const PLANK = 0x9a7040;
+const PLANK = 0x358e94;
 
 const SHELTER_H = 4;
 /** Shelter footprint: 5 columns along i (back wall → open front) × 5 along j. */
@@ -70,7 +70,7 @@ function shelter(c: Ctx, r: Rect) {
       if (i <= i0 + 1 && j === chimneyJ) continue; // chimney opening
       const [x, z] = columnToLocal(i, j);
       const h = roofAt(r, i);
-      c.box([x, y0 + h, z], [VOXEL / Math.cos(slope) + 0.02, 0.07, VOXEL + 0.02], c.j(i % 2 ? PLANK : 0x84603a, 0.07), 0, 0, slope);
+      c.box([x, y0 + h, z], [VOXEL / Math.cos(slope) + 0.02, 0.07, VOXEL + 0.02], c.j(i % 2 ? PLANK : 0x337487, 0.07), 0, 0, slope);
     }
   }
   // Roof eave facing the open front.

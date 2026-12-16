@@ -2,8 +2,9 @@ import { chunks } from '../../data/loadChunks';
 import { resolveAsset } from '../../lib/links';
 import { useWorldStore, type ListView } from '../../state/useWorldStore';
 import { DayNightToggle } from './DayNightToggle';
-import { FileIcon, MapIcon } from './icons';
+import { FileIcon } from './icons';
 
+import { Stamp } from './Stamp';
 import wordmark from './wordmark.svg';
 
 export function TopHud() {
@@ -17,10 +18,8 @@ export function TopHud() {
   const resumeChunk = chunks.find((c) => c.links?.resume);
   const resumeHref = resumeChunk?.links?.resume ? resolveAsset(resumeChunk.links.resume) : null;
 
-  const goMap = () => {
-    openList(null);
-    select(null);
-  };
+  const goMap = useWorldStore(s => s.resetCamera);
+  const about = chunks.find(c => c.category === 'about');
   const goList = (view: Exclude<ListView, null>) => {
     select(null);
     openList(view);
@@ -35,44 +34,51 @@ export function TopHud() {
   return (
     <header className="map-header">
       <div className="map-hud">
-        <h1 className="maker-name"><img src={wordmark} alt="Jimmy He" /><span>Portfolio</span></h1>
+        <h1 className="maker-name">
+          <button type="button" aria-label="About Jimmy He" onClick={() => { openList(null); select(about?.id ?? null); }}>
+            <span className="portrait"><Stamp name="jimmy" /></span>
+            <span className="signature"><img src={wordmark} alt="Jimmy He" /><span>Software engineer</span></span>
+          </button>
+        </h1>
         <div className="light-switch"><DayNightToggle /></div>
         <nav aria-label="Sections" className="map-nav">
           <button type="button" onClick={goMap} aria-pressed={listView === null && !personalOpen}>
-            <MapIcon className="hidden h-4 w-4 sm:block" />
-            <span>Map<span className="map-long"> View</span></span>
+            <Stamp name="compass" />
+            <span>Map</span>
           </button>
           <button
             type="button"
             onClick={() => goList('projects')}
             aria-pressed={listView === 'projects'}
           >
-            Projects
+            <Stamp name="workshop" /> Projects
           </button>
           <button
             type="button"
             onClick={() => goList('timeline')}
             aria-pressed={listView === 'timeline'}
           >
-            Timeline
+            <Stamp name="library" /> Timeline
           </button>
           {personal && (
             <button type="button" aria-pressed={personalOpen} onClick={() => { openList(null); select(personal.id); }}>
-              Side Quests
+              <Stamp name="arcade" /> Side Quests
             </button>
           )}
+        </nav>
+        <div className="resume">
           {resumeHref ? (
             <a href={resumeHref} target="_blank" rel="noopener noreferrer">
-              <FileIcon className="hidden h-4 w-4 sm:block" />
+              <FileIcon className="h-4 w-4" />
               Resume
             </a>
           ) : (
             <button type="button" onClick={fallbackResume}>
-              <FileIcon className="hidden h-4 w-4 sm:block" />
+              <FileIcon className="h-4 w-4" />
               Resume
             </button>
           )}
-        </nav>
+        </div>
       </div>
     </header>
   );

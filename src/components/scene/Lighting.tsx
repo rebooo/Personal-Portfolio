@@ -10,22 +10,22 @@ const TRANSITION_S = 1.2;
 
 const C = (hex: string) => new THREE.Color(hex);
 const DAY = {
-  sun: C('#fff0d6'),
-  sunI: 2.4,
-  amb: C('#ffffff'),
-  ambI: 0.5,
-  sky: C('#cfe8ff'),
-  ground: C('#9a8468'),
-  hemiI: 0.55,
+  sun: C('#ffe4b8'),
+  sunI: 3.1,
+  amb: C('#ffe7ed'),
+  ambI: 0.65,
+  sky: C('#c6e7ff'),
+  ground: C('#b9b4e9'),
+  hemiI: 1.38,
 };
 const NIGHT = {
-  sun: C('#8fa6ff'),
-  sunI: 1.0,
-  amb: C('#9fb4ff'),
-  ambI: 0.46,
-  sky: C('#41609e'),
-  ground: C('#2c3862'),
-  hemiI: 0.85,
+  sun: C('#b8caff'),
+  sunI: 1.65,
+  amb: C('#b8afff'),
+  ambI: 0.69,
+  sky: C('#769bff'),
+  ground: C('#8475cb'),
+  hemiI: 1.08,
 };
 
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -35,6 +35,7 @@ export function Lighting() {
   const scene = useThree((s) => s.scene);
   const sun = useRef<THREE.DirectionalLight>(null);
   const amb = useRef<THREE.AmbientLight>(null);
+  const rim = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
   const progress = useRef(0);
 
@@ -42,7 +43,7 @@ export function Lighting() {
   const radius = Math.hypot(worldBox.width, worldBox.depth) / 2 + 6 + (ext.top - ext.bottom) * 0.3;
   // Light sits along a fixed direction at a distance that scales with the world, so any chunk count stays inside the shadow frustum.
   const lightPos = useMemo<[number, number, number]>(() => {
-    const dir = new THREE.Vector3(-12, 28, 16).normalize().multiplyScalar(radius + 26);
+    const dir = new THREE.Vector3(-20, 26, 14).normalize().multiplyScalar(radius + 26);
     return [worldBox.cx + dir.x, dir.y, worldBox.cz + dir.z];
   }, [radius]);
 
@@ -73,6 +74,7 @@ export function Lighting() {
     const e = smooth(progress.current);
     nightFactor.current = e;
 
+    if (rim.current) rim.current.intensity = 1.05 - e * 0.36;
     if (sun.current) {
       sun.current.color.copy(DAY.sun).lerp(NIGHT.sun, e);
       sun.current.intensity = THREE.MathUtils.lerp(DAY.sunI, NIGHT.sunI, e);
@@ -90,13 +92,14 @@ export function Lighting() {
 
   return (
     <>
-      <hemisphereLight ref={hemi} args={['#cfe8ff', '#9a8468', DAY.hemiI]} />
+      <hemisphereLight ref={hemi} args={['#c6e7ff', '#b9b4e9', DAY.hemiI]} />
+      <directionalLight ref={rim} position={[12, 6, -14]} color="#c8edff" />
       <ambientLight ref={amb} intensity={DAY.ambI} />
       <directionalLight
         ref={sun}
         position={lightPos}
         intensity={DAY.sunI}
-        color="#fff0d6"
+        color="#ffe4b8"
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.0004}

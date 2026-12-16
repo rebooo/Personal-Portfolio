@@ -1,10 +1,8 @@
 import { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Html } from '@react-three/drei';
 import * as THREE from 'three';
 import type { Chunk } from '../../types/chunk';
-import { categoryStyle } from '../../data/categories';
-import { nightFactor, useWorldStore } from '../../state/useWorldStore';
+import { useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { BiomeGeometry } from './BiomeGeometry';
@@ -15,10 +13,8 @@ import { hashString, mulberry32 } from './voxel';
 
 const RISE_MS = 600;
 const STAGGER_MS = 110;
-/** The clickable / outlined volume reaches this fraction of the way down the underside (the tapered tip is not clickable). */
+/** The clickable volume reaches this fraction of the way down the underside (the tapered tip is not clickable). */
 const HIT_DEPTH = 0.45;
-const OUTLINE_DAY = new THREE.Color('#111111');
-const OUTLINE_NIGHT = new THREE.Color('#e6efff');
 /** Floating-island bob: ~6 s period, ±0.12, loosely out of sync between neighbours. */
 const BOB_AMP = 0.12;
 const BOB_OMEGA = (Math.PI * 2) / 6;
@@ -36,16 +32,12 @@ export function ChunkTile({ chunk, index }: Props) {
   const reduced = useReducedMotion();
   const riseRef = useRef<THREE.Group>(null);
   const liftRef = useRef<THREE.Group>(null);
-  const outlineMat = useRef<THREE.LineBasicMaterial>(null);
   const startTime = useRef<number | null>(null);
   const liftY = useRef(0);
 
   const hovered = useWorldStore((s) => s.hoveredId === chunk.id);
   const selected = useWorldStore((s) => s.selectedId === chunk.id);
   const active = hovered || selected;
-  // While the camera follows the owner's character on this island, the selection outline would only get in the way.
-  const outlined = active && !(selected && chunk.avatar && !chunk.model);
-
   // Real layout: grid cell + jitter, elevation, and the tight bounds of the island's actual footprint.
   const layout = useMemo(() => chunkLayout(chunk), [chunk]);
   const position = layout.origin;
@@ -71,18 +63,6 @@ export function ChunkTile({ chunk, index }: Props) {
   }, [chunk.id, chunk.grid]);
   const boxHeight = topY - HIT_BOTTOM;
   const boxCenterY = (topY + HIT_BOTTOM) / 2;
-
-  const outlineGeo = useMemo(
-    () => new THREE.EdgesGeometry(new THREE.BoxGeometry(boxW + 0.06, boxHeight, boxD + 0.06)),
-    [boxHeight, boxW, boxD],
-  );
-
-  useEffect(
-    () => () => {
-      outlineGeo.dispose();
-    },
-    [outlineGeo],
-  );
 
   // Publish this tile's live vertical offset for the bridges (see motion.ts).
   useEffect(() => {
@@ -134,8 +114,6 @@ export function ChunkTile({ chunk, index }: Props) {
     lift.position.y = liftY.current;
     offset.y = rise.position.y + liftY.current;
     offset.ready = rise.visible && riseY > -0.2;
-
-    outlineMat.current?.color.copy(OUTLINE_DAY).lerp(OUTLINE_NIGHT, nightFactor.current);
   });
 
   const visual = chunk.model ? (
@@ -148,8 +126,6 @@ export function ChunkTile({ chunk, index }: Props) {
     <BiomeGeometry chunk={chunk} />
   );
 
-  const style = categoryStyle(chunk.category);
-
   /** No hover flicker while the camera is being dragged (the world sweeps under a still cursor). */
   const hoverIn = () => {
     if (interaction.active) return;
@@ -161,12 +137,9 @@ export function ChunkTile({ chunk, index }: Props) {
   return (
     <group position={position}>
       <group ref={riseRef}>
-        {/* Visual + outline ride the hover lift; the hit box stays put so it never jitters. */}
+        {/* Visuals ride the hover lift; the hit box stays put so it never jitters. */}
         <group ref={liftRef}>
           {visual}
-          <lineSegments geometry={outlineGeo} position={[boxCx, boxCenterY, boxCz]} visible={outlined}>
-            <lineBasicMaterial ref={outlineMat} color="#111111" transparent opacity={0.85} />
-          </lineSegments>
         </group>
 
         {/* Invisible hit box: the ONLY thing that receives pointer events (never the instanced meshes). */}
@@ -190,21 +163,14 @@ export function ChunkTile({ chunk, index }: Props) {
             e.stopPropagation();
             // A drag/pan that happens to end over a chunk is not a click.
             if (e.delta > 5) return;
+            useWorldStore.getState().hover(null);
+            document.body.style.cursor = '';
             useWorldStore.getState().select(chunk.id);
           }}
         >
           <boxGeometry args={[boxW, boxHeight, boxD]} />
           <meshBasicMaterial transparent opacity={0} depthWrite={false} />
         </mesh>
-
-        {hovered && !selected && (
-          <Html position={[boxCx, topY + 0.7, boxCz]} center zIndexRange={[10, 0]} pointerEvents="none">
-            <div className="pointer-events-none flex select-none flex-col items-center gap-1 whitespace-nowrap border-l-2 border-[#dda16b] bg-[#20322f] px-3 py-1.5 text-[#fff0d2]">
-              <span className="font-pixel text-[9px] uppercase tracking-wider text-slate-300">{style.label}</span>
-              <span className="text-sm font-semibold leading-none">{chunk.title}</span>
-            </div>
-          </Html>
-        )}
       </group>
     </group>
   );

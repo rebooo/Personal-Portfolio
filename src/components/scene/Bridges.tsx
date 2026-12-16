@@ -15,7 +15,9 @@ const POST_H = 0.5;
 const ROPE_RISE = 0.43;
 const ROPE_SEGS = 6;
 const POSTS = 4;
-const PER_BRIDGE_RAILS = POSTS + 2 * ROPE_SEGS;
+const RAILS = POSTS + 2 * ROPE_SEGS;
+const FLAGS = [0xf65748, 0xffb832, 0xfff2c1, 0x26b9bb, 0xf65748];
+const PER_BRIDGE_RAILS = RAILS + 2 * FLAGS.length;
 const STONE_PARTS = 3; // body, grass / stone cap, tapered tip
 const GRASS = 0x5f8f3a;
 const STONE = [0x7d7f86, 0x6f7272, 0x8a8d94];
@@ -206,6 +208,16 @@ export function Bridges() {
             place(rm, r++, (xa + xb) / 2, (ya + yb) / 2, (za + zb) / 2, yaw, Math.atan2(yb - ya, run), 0.04, 0.04, Math.hypot(run, yb - ya) + 0.015);
           }
         }
+        // Two stepped folds per pennant, on one rope only. Reuse the existing instanced rail mesh.
+        for (let q = 0; q < FLAGS.length; q++) {
+          const f = fp0 + (fp1 - fp0) * (q + 1) / (FLAGS.length + 1);
+          const x = x0 + dx * f + px * HALF_W;
+          const z = z0 + dz * f + pz * HALF_W;
+          const y = deckY(y0, y1, sag, f) + ROPE_RISE;
+          const wave = ms * 0.045 * Math.sin(2.8 * t - q * 0.75 + l.phase);
+          place(rm, r++, x, y - 0.11, z, yaw, 0, 0.05, 0.22, 0.28);
+          place(rm, r++, x + px * wave, y - 0.27, z + pz * wave, yaw, 0, 0.055, 0.11, 0.14);
+        }
       } else if (l.style === 'stones' && sm) {
         if (!ready) {
           hide(sm, l.sFirst, l.stones * STONE_PARTS);
@@ -248,13 +260,13 @@ export function Bridges() {
     const rm = rails.current;
     const sm = stones.current;
     if (pm) {
-      for (let i = 0; i < nPlanks; i++) pm.setColorAt(i, c.setHex(i % 2 ? 0x6b4f30 : 0x8a6a42));
+      for (let i = 0; i < nPlanks; i++) pm.setColorAt(i, c.setHex(i % 2 ? 0x985f3b : 0xb5804c));
       if (pm.instanceColor) pm.instanceColor.needsUpdate = true;
     }
     if (rm) {
       for (const l of links) {
         if (l.style !== 'bridge') continue;
-        for (let q = 0; q < PER_BRIDGE_RAILS; q++) rm.setColorAt(l.rFirst + q, c.setHex(q < POSTS ? 0x3b2a1b : 0x5a4430));
+        for (let q = 0; q < PER_BRIDGE_RAILS; q++) rm.setColorAt(l.rFirst + q, c.setHex(q >= RAILS ? FLAGS[Math.floor((q - RAILS) / 2)] : q < POSTS ? 0x3b2a1b : 0x5a4430));
       }
       if (rm.instanceColor) rm.instanceColor.needsUpdate = true;
     }

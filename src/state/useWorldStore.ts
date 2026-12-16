@@ -7,6 +7,10 @@ interface WorldState {
   hoveredId: string | null;
   isNight: boolean;
   listView: ListView;
+  labels: boolean;
+  toggleLabels: () => void;
+  reset: number;
+  resetCamera: () => void;
   sceneReady: boolean;
   setSceneReady: (ready: boolean) => void;
   select: (id: string | null) => void;
@@ -21,6 +25,10 @@ export const useWorldStore = create<WorldState>((set) => ({
   hoveredId: null,
   isNight: false,
   listView: null,
+  labels: true,
+  toggleLabels: () => set(s => ({ labels: !s.labels })),
+  reset: 0,
+  resetCamera: () => set(s => ({ reset: s.reset + 1, hoveredId: null, selectedId: null, listView: null })),
   sceneReady: false,
   setSceneReady: (ready) => set({ sceneReady: ready }),
   select: (id) => set({ selectedId: id }),
@@ -36,3 +44,6 @@ export const useWorldStore = create<WorldState>((set) => ({
  * nothing re-renders per frame.
  */
 export const nightFactor = { current: 0 };
+
+// The scene projects each pin into this common layer without a React update per frame.
+export const mapPins = new Map<string, HTMLButtonElement>();

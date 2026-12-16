@@ -28,7 +28,7 @@ const OUTER_AT_FIT = 0;
 /** Zoom ratio (zoom / fit) at which the outer bands start fading in – a little below fit so the fit view stays clean. */
 const OUTER_START = 0.9;
 /** Near-band opacity floor while a cloud sits between the camera and the islands. */
-const OCCLUDE_MIN = 0.22;
+const OCCLUDE_MIN = 0;
 const _viewDir = new THREE.Vector3();
 
 interface BandCfg {
@@ -105,7 +105,7 @@ function bands(): BandCfg[] {
       travel: R * 2.3 + 7,
       speed: [0.24, 0.38],
       sway: 0.45,
-      opacity: 0.82,
+      opacity: 0.56,
       veil: 0.1,
       day: new THREE.Color('#ffffff'),
       night: new THREE.Color('#7f8fb6'),
@@ -114,7 +114,7 @@ function bands(): BandCfg[] {
       cell: 0.8,
       size: [6, 4],
       tiers: 3,
-      tierH: 0.62,
+      tierH: 0.41,
       fade: 0.15,
       seed: 4102,
       order: 2,
@@ -255,9 +255,10 @@ varying float vTint;
 varying vec3 vN;
 void main() {
   // Soft wrapped lighting: bright tops, gently darker sides and undersides (never black).
-  float l = 0.52 + 0.48 * clamp(dot(normalize(vN), uSun) * 0.75 + 0.25, 0.0, 1.0);
+  float l = 0.77 + 0.23 * clamp(dot(normalize(vN), uSun) * 0.75 + 0.25, 0.0, 1.0);
   vec3 base = mix(uDay, uNight, uNightF);
   vec3 col = mix(base, mix(uHaze, uNight * 1.1, uNightF), vTint * uHazeAmount) * l;
+  col += (1.0 - l) * vec3(0.0, 0.27, 0.45) * (1.0 - uNightF);
   float a = uOpacity * vFade;
   if (a < 0.003) discard;
   gl_FragColor = vec4(col, a);
@@ -446,7 +447,7 @@ export function Clouds() {
           // Trace the cloud back along the view ray to the island plane; thin it out while it covers the archipelago.
           const s = (c.y - sky.top) / dir.y + 1.5 / dir.y;
           const d = Math.hypot(c.x - dir.x * s - cx, c.z - dir.z * s - cz);
-          f *= OCCLUDE_MIN + (1 - OCCLUDE_MIN) * smoothstep01((d - sky.radius * 0.75) / (sky.radius * 0.6));
+          f *= OCCLUDE_MIN + (1 - OCCLUDE_MIN) * smoothstep01((d - sky.radius * 1.05) / (sky.radius * 0.6));
         }
         band.fades[c.variant].array[c.slot] = f;
       }

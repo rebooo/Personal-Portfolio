@@ -9,9 +9,9 @@ const BASE = 3;
 const POOL_H = 6;
 const RIM_H = 7;
 // Stacked strata (the spec's #2e2622 / #3d302a / #4b3c33, lifted a touch so the bands read in daylight).
-const BANDS = [0x5a4d46, 0x6b5b50, 0x7d6a5a];
-const LIGHT_BAND = 0xa38a6c;
-const BASALT = [0x241d1a, 0x2b221e, 0x332923];
+const BANDS = [0x514762, 0x686080, 0x817693];
+const LIGHT_BAND = 0xc39492;
+const BASALT = [0x39314c, 0x433353, 0x544362];
 const PATH = [0x594a40, 0x4a3b33, 0x6b5a4c, 0x3a2e28];
 const FLOW = 0.75; // pulse-phase step per stream cell: a slow wave travelling downhill
 
@@ -254,6 +254,26 @@ export const mountain: BiomeSpec = {
       }
     }
 
+    // Plant the summit pennant on the highest exposed stone.
+    let peak = 0;
+    let summit: [number, number] | undefined;
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const h = c.grid.top(i, j);
+      if (h > peak && c.grid.kind(i, h - 1, j) === 1) {
+        peak = h;
+        summit = [i, j];
+      }
+    }
+    if (summit) {
+      const [x, z] = columnToLocal(...summit);
+      const y = peak * VOXEL;
+      c.box([x, y + .68, z], [.085, 1.36, .085], 0x4a3954);
+      c.lit([x, y + 1.4, z], .14, 0xffce54);
+      for (let i = 0; i < 5; i++) {
+        c.box([x + .13 + i * .2, y + 1.01 - .045 * i, z + Math.sin(i) * .06],
+          [.2, .61 - i * .1, .095], i === 1 ? 0xffce54 : 0xfa3b30);
+      }
+    }
     // Loose basalt rubble.
     for (const [i, j] of c.scatter(4, 2, 1)) {
       rock(c, spot(c, i, j, 0.12), 0.9 + c.rng() * 0.7, 0x3d302a);

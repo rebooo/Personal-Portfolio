@@ -2,10 +2,10 @@ import { COLUMNS as N, UNDERSIDE_DEPTH, VOXEL } from '../../../data/loadChunks';
 import { CELL_SOLID, columnToLocal, mixColor, shuffled, type VineStrand, type Vec3 } from '../voxel';
 import type { BiomeSpec, Ctx } from './ctx';
 
-export const DIRT = [0x6b4a2f, 0x7a5535];
-const STONE_TOP = 0x5b4c42;
-const STONE_DEEP = 0x3f342d;
-const ROCK_TIP = [0x2c2520, 0x231d19];
+export const DIRT = [0x95634e, 0x845747];
+const STONE_TOP = 0x756378;
+const STONE_DEEP = 0x474565;
+const ROCK_TIP = [0x394160, 0x423e58];
 export const LAVA = [0xff6a1a, 0xffb02e];
 const ORE_COAL = 0x2b2b2b;
 const ORE_IRON = 0xc9a98a;
@@ -20,7 +20,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
  * the rim (≈1 voxel at the cliff foot, deepest inside), plus an off-centre rocky tip and a couple of secondary
  * spikes. Layered dirt → stone → dark rock. Returns the depth (voxels below k = 0) of every column (0 outside).
  */
-export function buildUnderside(c: Ctx): number[][] {
+export function buildUnderside(c: Ctx, depthScale = 1): number[][] {
   const { rng, noise, grid, shape } = c;
   const D = UNDERSIDE_DEPTH - 1;
   const scale = clamp(shape.maxDist / 5.2, 0.72, 1.12);
@@ -45,7 +45,7 @@ export function buildUnderside(c: Ctx): number[][] {
       let d = 1 + D * scale * Math.pow(dn, 1.25) * 0.82 + (noise(i, j) - 0.5) * 3.2 * (0.25 + dn);
       d += tip.d * Math.pow(1 - clamp(Math.hypot(i - tip.i, j - tip.j) / tip.r, 0, 1), 1.25);
       for (const s of spikes) d = Math.max(d, 1 + s.d * Math.pow(1 - clamp(Math.hypot(i - s.i, j - s.j) / s.r, 0, 1), 1.25));
-      depth[i][j] = clamp(Math.round(d), 1, UNDERSIDE_DEPTH);
+      depth[i][j] = clamp(Math.round(d * depthScale), 1, Math.round(UNDERSIDE_DEPTH * depthScale));
       maxD = Math.max(maxD, depth[i][j]);
     }
   }

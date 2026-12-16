@@ -5,14 +5,14 @@ import { DIRT } from './underside';
 import { birch, bushyTree, oak, roundTree, tallTree } from './trees';
 import { WOOD_DARK, bush, fence, lanternPost, mushrooms, rock, spot } from './decor';
 
-const TOPS = [0x5f8f3a, 0x6fa344, 0x679a3f];
+const TOPS = [0x80b646, 0x99c951, 0x86be4e];
 const PATH = [0x8b8b8b, 0x7a6a55, 0x9a9a9a, 0x6e5f4b];
 const BED = 0x7a6a4a;
 const WATER = 0x3d7fa6;
 const FLOWERS = [0xe04a4a, 0xffd23f, 0xf4f4f4, 0x9a6bd1];
-const PLANK = 0xa5774a;
+const PLANK = 0xefbd80;
 const LOG = 0x5e3f26;
-const ROOF = 0x7a3b2e;
+const ROOF = 0xdc4937;
 const SHORE_H = 4;
 /** Floor height (voxels) of the cottage: a block above the clearing, so its windows sit at head height, not ankle height. */
 const COTTAGE_H = 4;
@@ -57,11 +57,19 @@ function cottage(c: Ctx, r: Rect, doorSide: Side, door: [number, number]) {
   for (let i = i0; i < i0 + w; i++) {
     for (let j = j0; j < j0 + d; j++) {
       const onRidge = alongJ ? mids(w, i0).includes(i) : mids(d, j0).includes(j);
-      if (onRidge) c.put(i, k0 + 4, j, c.j(0x8a4636, 0.05));
+      if (onRidge) c.put(i, k0 + 4, j, c.j(0xf46c3e, 0.05));
     }
   }
   const [cx, cz] = columnToLocal(i0 + (w - 1) / 2, j0 + (d - 1) / 2);
-  c.box([cx, y0 + 0.035 + 3 * VOXEL, cz], [w * VOXEL + 0.3, 0.07, d * VOXEL + 0.3], 0x5e2a21); // eaves
+  c.box([cx, y0 + 0.035 + 3 * VOXEL, cz], [w * VOXEL + 0.3, 0.07, d * VOXEL + 0.3], 0x963645); // eaves
+
+  // The little mill drives the homestead. The spindle projects beyond the front eaves.
+  const face = cz + d * VOXEL / 2;
+  const hub = y0 + 2.38;
+  c.box([cx, hub - 0.32, face - 0.19], [0.42, 1.05, 0.43], 0xffd69b);
+  c.box([cx, hub + 0.22, face - 0.19], [0.58, 0.12, 0.56], ROOF);
+  c.box([cx, hub, face + 0.15], [0.18, 0.18, 0.55], LOG);
+  c.features.push({ kind: 'mill', pos: [cx, hub, face + 0.4] });
 
   // Door: a recessed opening with a plank door set back into it.
   const [dx, dz] = columnToLocal(door[0], door[1]);
@@ -92,6 +100,14 @@ function cottage(c: Ctx, r: Rect, doorSide: Side, door: [number, number]) {
     const gz = wz + wnz * 0.26;
     const size: Vec3 = wnx !== 0 ? [0.03, 0.26, 0.26] : [0.26, 0.26, 0.03];
     c.lit([gx, wy, gz], size, 0xffd27a);
+    // Window mullions and a shallow planter beneath each sill.
+    c.box([gx + wnx * .02, wy, gz + wnz * .02], wnx ? [.035, .28, .025] : [.025, .28, .035], WOOD_DARK);
+    c.box([gx + wnx * .06, wy - .26, gz + wnz * .06], wnx ? [.18, .14, .46] : [.46, .14, .18], 0x9d4831);
+    for (const d of [-1, 0, 1]) {
+      const fx = gx + wnx * .1 + wnz * d * .14, fz = gz + wnz * .1 + wnx * d * .14;
+      c.box([fx, wy - .15, fz], .12, 0x578932);
+      c.box([fx, wy - .07, fz], .075, d === 0 ? 0xffc64d : 0xff5371);
+    }
     const frame = 0.035;
     c.box([gx, wy + 0.15, gz], wnx !== 0 ? [0.05, frame, 0.34] : [0.34, frame, 0.05], WOOD_DARK);
     c.box([gx, wy - 0.15, gz], wnx !== 0 ? [0.06, frame * 1.4, 0.38] : [0.38, frame * 1.4, 0.06], WOOD_DARK);
@@ -224,6 +240,20 @@ export const plains: BiomeSpec = {
     }
     if (s.cot && s.door) cottage(c, s.cot, s.door.side, s.door.cell);
 
+    // Loft tiles and timber trim give the red mill a readable silhouette from behind, too.
+    if (s.cot) {
+      const { i0, j0, w, d } = s.cot;
+      const [x, z] = columnToLocal(i0 + (w - 1) / 2, j0 + (d - 1) / 2);
+      for (const side of [-1, 1]) {
+        const fx = x + side * (w * VOXEL / 2 + .015);
+        const fz = z + side * (d * VOXEL / 2 + .015);
+        c.box([fx, 3.38, z], [.06, .1, d * VOXEL], WOOD_DARK);
+        c.box([x, 3.38, fz], [w * VOXEL, .1, .06], WOOD_DARK);
+        c.box([fx, 2.08, z], [.065, .15, d * VOXEL], WOOD_DARK);
+        c.box([x, 2.08, fz], [w * VOXEL, .15, .065], WOOD_DARK);
+      }
+    }
+
     // Campfire seats.
     const [lx, lz] = columnToLocal(c.anchor[0], c.anchor[1]);
     const ay = c.H[Math.round(c.anchor[0])][Math.round(c.anchor[1])] * VOXEL;
@@ -252,10 +282,10 @@ export const plains: BiomeSpec = {
     const planted: [number, number][] = [];
     // Never plant in front of the cottage (towards the iso camera at +x +z) – it would hide the door and windows.
     const cc: [number, number] = s.cot ? [s.cot.i0 + (s.cot.w - 1) / 2, s.cot.j0 + (s.cot.d - 1) / 2] : [0, 0];
-    const hides = (i: number, j: number) => !!s.cot && i + j - (cc[0] + cc[1]) > -1 && Math.abs(i - j - (cc[0] - cc[1])) < 3.6 && Math.hypot(i - cc[0], j - cc[1]) < 8;
+    const hides = (i: number, j: number) => !!s.cot && i + j - (cc[0] + cc[1]) > -1 && Math.abs((i - cc[0]) - 0.44 * (j - cc[1])) < 4 && Math.hypot(i - cc[0], j - cc[1]) < 11;
     const ok = (i: number, j: number) => (!s.cot || (rectDist(s.cot, i, j) >= 3 && !hides(i, j))) && !planted.some(([a, b]) => Math.max(Math.abs(a - i), Math.abs(b - j)) < 3);
     const makers: ((i: number, j: number) => Vec3)[] = [
-      (i, j) => oak(c, i, j, 4 + (c.rng() < 0.5 ? 1 : 0), 2),
+      (i, j) => birch(c, i, j),
       (i, j) => roundTree(c, i, j),
       (i, j) => tallTree(c, i, j),
       (i, j) => birch(c, i, j),

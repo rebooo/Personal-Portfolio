@@ -6,6 +6,7 @@ import { useDialog } from '../../hooks/useDialog';
 import { useWorldStore } from '../../state/useWorldStore';
 import type { Chunk } from '../../types/chunk';
 import { CategoryBadge } from './CategoryBadge';
+import { Stamp } from './Stamp';
 import { CloseIcon } from './icons';
 
 const byDateDesc = (a: Chunk, b: Chunk) => {
@@ -36,24 +37,27 @@ function ProjectsList({ onOpen }: { onOpen: (id: string) => void }) {
   );
   if (items.length === 0) return <p className="text-slate-300">No projects yet.</p>;
   return (
-    <ul className="grid gap-3 sm:grid-cols-2">
+    <ul className="grid gap-3">
       {items.map((c) => (
         <li key={c.id} className="project-entry flex flex-col rounded-sm border border-white/10 bg-white/5 p-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <CategoryBadge category={c.category} />
-            {c.date && (
-              <span className="font-pixel text-[10px] uppercase tracking-wider text-slate-300">{formatDate(c.date)}</span>
-            )}
+          <Stamp name={c.biome} />
+          <div className="project-copy">
+            <div className="flex flex-wrap items-center gap-2">
+              <CategoryBadge category={c.category} />
+              {c.date && (
+                <span className="font-pixel text-[10px] uppercase tracking-wider text-slate-300">{formatDate(c.date)}</span>
+              )}
+            </div>
+            <h3 className="mt-3 text-lg font-bold leading-snug">{c.title}</h3>
+            <p className="mt-1 text-sm leading-relaxed text-slate-200">{c.summary}</p>
+            <Tags tags={c.tags} />
           </div>
-          <h3 className="mt-3 text-lg font-bold leading-snug">{c.title}</h3>
-          <p className="mt-1 text-sm leading-relaxed text-slate-200">{c.summary}</p>
-          <Tags tags={c.tags} />
           <button
             type="button"
             onClick={() => onOpen(c.id)}
             className="mt-4 inline-flex min-h-11 items-center justify-center self-start rounded-sm bg-[#f2c180] px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-[#ffdc9a]"
           >
-            Open on map
+            View details
           </button>
         </li>
       ))}
@@ -76,6 +80,7 @@ function TimelineItem({ c, onOpen }: { c: Chunk; onOpen: (id: string) => void })
       >
         <span className="flex flex-wrap items-center gap-2">
           <CategoryBadge category={c.category} />
+          <Stamp name={c.biome} />
           <span className="text-base font-bold">{c.title}</span>
         </span>
         <span className="mt-1 block text-sm text-slate-200">{c.summary}</span>

@@ -1,5 +1,27 @@
 # Project updates
 
+## 2026-12-16
+
+- Created the local Sky Post experiment and documented its scene and UI conventions.
+- Reframed the six islands with wider gaps, stepped elevations and varied cliff depths.
+- Replaced the continuous idle turn with a short sweep and added a reset view.
+- Added a painted pixel horizon, sun, crescent moon, stars and occasional meteor.
+- Rebalanced sunlight, moonlight, sky fill and cliff colors for clearer silhouettes.
+- Softened foreground clouds and reduced the debris beneath islands.
+- Built a drifting mail balloon that opens Contact and added a postbox and parcels to the Beacon.
+- Converted the cottage into a working windmill with flower boxes and a clear view of Jimmy.
+- Added cherry trees and a flowing cliffside spring to the Library.
+- Added a striped tent, lights, flowers and wooden prize ducks to Side Quests.
+- Recolored the Workshop roof and chimney and planted a flag on the volcanic Summit.
+- Added windblown pennants to the existing rope bridge instances.
+- Replaced wireframe boxes with keyboard-accessible island markers that separate at tight angles.
+- Added map zoom and label controls and touch instructions.
+- Illustrated a shared set of pixel stamps for the header, markers, lists, drawers and latest postcard.
+- Updated the page title, loading screen and day and night interface colors.
+- Reframed detail views for portrait sheets and landscape side panels.
+- Updated the Projects and Timeline views and the WebGL fallback directory.
+- Saved five matched desktop and mobile screenshot pairs in the local review gallery.
+
 ## 2026-12-06
 
 - Turned the About Me follow camera's line-of-sight moves into small, smooth adjustments: at most ~36° each and never beyond 60° of its home angle, only when he is mostly hidden (a hidden foot or shoulder is fine), drifting back home once that view shows him well; no more half turns.

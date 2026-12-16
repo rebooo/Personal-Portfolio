@@ -2,8 +2,8 @@ import { VOXEL } from '../../../data/loadChunks';
 import { columnToLocal, type Vec3 } from '../voxel';
 import type { Ctx } from './ctx';
 
-const LEAF = [0x3f7a2a, 0x4f8f34, 0x5a9f3c, 0x48873a];
-const BIRCH_LEAF = [0x7bb34f, 0x8cc25c, 0x6fa844];
+const LEAF = [0x368553, 0x51a451, 0x82bd49, 0x439748];
+const BIRCH_LEAF = [0x95ca4e, 0xb8d952, 0x83c757];
 
 /** Local position just above the canopy of a tree whose top layer is `topK` (voxel layer index). */
 function crown(ti: number, tj: number, topK: number): Vec3 {
@@ -61,7 +61,11 @@ export function birch(c: Ctx, ti: number, tj: number): Vec3 {
   return crown(ti, tj, c.grid.top(ti, tj) - 1);
 }
 
-const PINE = [0x2f5a2a, 0x3b6b30, 0x264d25];
+const BLOSSOM = [0xffb1bd, 0xe96a91, 0xffd3cb, 0xfb8fa7];
+export const cherry = (c: Ctx, i: number, j: number) =>
+  layered(c, i, j, 3, [1, 2, 2, 1], BLOSSOM, 0x673642, 0.8);
+
+const PINE = [0x218478, 0x3aa086, 0x286570];
 
 /** Layered pine; `tall` adds a broader skirt and two more tiers. Returns the point above its tip. */
 export function pine(c: Ctx, ti: number, tj: number, tall: boolean): Vec3 {

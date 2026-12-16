@@ -9,7 +9,7 @@ export const COLUMNS = 14;
 /** Chunk bounds in world units (COLUMNS × VOXEL = 7). */
 export const CHUNK_SIZE = COLUMNS * VOXEL;
 /** Gap between neighbouring chunk bounds (bridged by rope bridges / stepping stones). */
-export const CHUNK_GAP = 2;
+export const CHUNK_GAP = 3.8;
 export const CHUNK_PITCH = CHUNK_SIZE + CHUNK_GAP;
 /** Deepest an underside column may hang below the base layer (voxels). */
 export const UNDERSIDE_DEPTH = 14;
@@ -27,7 +27,7 @@ export const JITTER_XZ = 0.35;
 const BIOMES: readonly Biome[] = ['plains', 'workshop', 'library', 'beacon', 'mountain', 'arcade'];
 
 /** Default island elevation (world units) per biome; `Chunk.elevation` overrides it. */
-const BIOME_ELEVATION: Record<Biome, number> = { beacon: 1.5, plains: 0, library: 0.25, workshop: -0.5, mountain: 0.6, arcade: 0.2 };
+const BIOME_ELEVATION: Record<Biome, number> = { beacon: 1.7, plains: 1, library: -0.45, workshop: 0.35, mountain: -0.35, arcade: -1.05 };
 
 export const chunks: Chunk[] = raw as unknown as Chunk[];
 

@@ -1,10 +1,10 @@
-import { VOXEL } from '../../../data/loadChunks';
+import { COLUMNS, VOXEL } from '../../../data/loadChunks';
 import { columnToLocal, type Vec3 } from '../voxel';
 import { bookshelfLocal, lanternLocal, placeBoxes } from '../props';
 import type { BiomeSpec, Ctx, Rect } from './ctx';
 import { cellKey } from './ctx';
 import { DIRT } from './underside';
-import { pine } from './trees';
+import { cherry, pine } from './trees';
 import { bookPile, hidesView, lanternPost, planter, runePlate, runeStone, spot } from './decor';
 
 const COBBLE = [0x8a8a8a, 0x6f7272];
@@ -231,10 +231,30 @@ export const library: BiomeSpec = {
     // Pines ring the rim; the courtyard stays open.
     const crowns: Vec3[] = [];
     for (const [i, j] of c.scatter(6, 2, 1, (a, b) => c.rim(a, b) <= 3.2 && Math.hypot(a - s.court[0], b - s.court[1]) > 4 && !hidesView(a, b, s.court[0], s.court[1]) && !hidesView(a, b, ai, aj, 6), (a, b) => -c.rim(a, b))) {
-      crowns.push(pine(c, i, j, c.rng() < 0.55));
+      crowns.push(crowns.length === 0 || crowns.length === 2 ? cherry(c, i, j) : pine(c, i, j, c.rng() < 0.55));
     }
     const patches: Vec3[] = [];
     for (const [i, j] of c.scatter(3, 3, 1)) patches.push(c.surf(i, j));
     c.features.push({ kind: 'critters', butterflies: patches, fireflies: crowns });
+
+    // A spring issues from the garden wall, clear of any path to a southern bridge.
+    const bank = Array.from({ length: COLUMNS }, (_, i) => i)
+      .filter(i => i > 0 && i < COLUMNS - 1)
+      .map(i => {
+        let j = COLUMNS - 1;
+        while (j >= 0 && !c.inside(i, j)) j--;
+        return { i, j, score: j - Math.abs(i - COLUMNS * 0.52) * 0.7 };
+      })
+      .filter(({ i, j }) => j >= 0 && !c.landings.some(l => l.side === 'S' && Math.abs(l.a + 0.5 - i) < 2))
+      .sort((a, b) => b.score - a.score)[0];
+    if (bank) {
+      const [x, y, z] = c.surf(bank.i, bank.j);
+      const lip = y - 0.42;
+      c.box([x, lip - 0.15, z + 0.31], [1.32, 0.5, 0.46], 0x506b70);
+      c.box([x, lip + 0.14, z + 0.32], [1.46, 0.18, 0.55], 0x87ad62);
+      for (const dx of [-0.55, 0.55]) c.box([x + dx, lip - 0.18, z + 0.5], [0.23, 0.5, 0.4], 0x93aba6);
+      c.lit([x, lip + 0.01, z + 0.61], [0.83, 0.12, 0.35], 0xa3f4ff);
+      c.features.push({ kind: 'spillway', pos: [x, lip, z + 0.63] });
+    }
   },
 };
