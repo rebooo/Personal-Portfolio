@@ -27,6 +27,8 @@
 
 ## 2026-12-06
 
+- Stopped clouds from clumping: each cloud enters at the roomiest of several spots (further upwind when crowded), faster clouds ease off behind slower ones in their lane, neighbours cycle through six shape variants, and the outer layers are a little sparser (low 18, high 11) so every cloud keeps clear space around it.
+- Made the cloud stream livelier in all three layers: about 70 % faster with slow per-cloud gusts, longer travel so clouds enter and leave beyond the view (a few more clouds keep the density), fades only off-screen, and each re-entry gets a random gap, size and heading.
 - Turned the About Me follow camera's line-of-sight moves into small, smooth adjustments: at most ~36° each and never beyond 60° of its home angle, only when he is mostly hidden (a hidden foot or shoulder is fine), drifting back home once that view shows him well; no more half turns.
 - Smoothed the About Me follow camera further: gentler turns (peak under 40°/s), no see-sawing (a turn under way keeps its direction and turning back costs extra), small partial cover must last 0.3 s before it reacts, and the walk lead swings round slowly when he changes direction.
 - Made the About Me follow camera react the moment any part of the character is hidden: visibility now samples his full width, checks run 20× a second (also mid-turn, re-aiming without a jerk), turns ease in and out along a smooth S-curve (halfway through a 45° turn at ~0.7 s, peaking around 45°/s), and it resumes 1 s after the visitor stops steering.
