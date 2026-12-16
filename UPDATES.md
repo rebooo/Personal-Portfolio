@@ -2,6 +2,7 @@
 
 ## 2026-12-16
 
+- Merged Sky Post into `main` and updated the handoff to say it is no longer local-only.
 - Gave the garden waterfall layered currents, moving highlights and falling droplets visible from both sides.
 - Changed the top-left signature to Portfolio.
 - Connected Summit’s lava to the crater and replaced floating blocks with a tapered, animated flow and falling droplets.
