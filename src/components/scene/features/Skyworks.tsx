@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { nightFactor } from '../../../state/useWorldStore';
-import { boxesGeometry } from '../mesher';
+import { boxesGeometry, cubeCloudGeometry } from '../mesher';
 import { sceneTime } from '../motion';
 import type { DecorBox, Vec3 } from '../voxel';
 
@@ -37,32 +37,64 @@ export function Mill({ pos }: { pos: Vec3 }) {
   </mesh>;
 }
 
-// Stepped ribbons of water break into drops below the island. A single draw, no transparent sorting.
+// Fill the spring's cross-section so the silhouette and currents also break up in profile.
+function spillwayGeometry() {
+  const lengths = [2.45, 3.85, 4.2, 5.6, 5.2, 4.75, 3.6, 2.95];
+  const layers = [0.82, 0.18, 0, 0.54];
+  const count = lengths.length * layers.length;
+  // One drop per three strands, all in the same draw as the water.
+  const geo = cubeCloudGeometry(count + Math.ceil(count / 3), (i) => {
+    const index = i < count ? i : (i - count) * 3;
+    const x = index % lengths.length;
+    const z = Math.floor(index / lengths.length);
+    const seed = (x * .618 + z * .373) % 1;
+    const length = lengths[x] - layers[z] + .38 * (seed - .5);
+    return [x - 3.5, z - 1.5, length, i < count ? seed : seed + 1];
+  });
+  geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -4, 0), 4.1);
+  return geo;
+}
+
 export function Spillway({ pos }: { pos: Vec3 }) {
   const shader = useRef<THREE.ShaderMaterial>(null);
+  const geo = useMemo(spillwayGeometry, []);
+  useEffect(() => () => geo.dispose(), [geo]);
   useFrame(() => {
     if (!shader.current) return;
     shader.current.uniforms.time.value = sceneTime.current;
     shader.current.uniforms.night.value = nightFactor.current;
   });
-  return <mesh position={[pos[0], pos[1] - 4, pos[2]]} raycast={() => null}>
-    <boxGeometry args={[0.84, 8, 0.4]} />
+  return <mesh position={pos} geometry={geo} raycast={() => null}>
     <shaderMaterial ref={shader} uniforms={{ time: { value: 0 }, night: { value: 0 } }}
-      vertexShader="varying vec3 p; void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}"
+      vertexShader={`
+        uniform float time;
+        attribute vec4 aRnd;
+        varying float depth, seed, shade, drop;
+        void main() {
+          seed = fract(aRnd.w);
+          drop = step(1., aRnd.w);
+          float lengthY = aRnd.z + .11 * sin(time * 3.2 + seed * 6.28);
+          vec3 p = position * vec3(.105, lengthY, .1);
+          p.y -= lengthY * .5;
+          if (drop > .5) {
+            float age = fract(time * (1.12 + .28 * seed) + seed);
+            p = position * vec3(.088, .2, .088) * (1. - age * age);
+            p.y -= lengthY + age * (1.6 + .82 * age);
+          }
+          p.xz += aRnd.xy * vec2(.105, .1);
+          depth = -p.y;
+          shade = .94 + .06 * normal.z - .08 * abs(normal.x) + .04 * aRnd.y;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+        }`}
       fragmentShader={`
         uniform float time, night;
-        varying vec3 p;
+        varying float depth, seed, shade, drop;
         void main() {
-          float d = 4. - p.y;
-          float lane = floor((p.x + .42)*10.);
-          float seed = fract(sin(lane*9.41)*534.2);
-          float edge = abs(lane-3.5);
-          float flow = d - time * (2.45 + seed*.8);
-          float line = fract(flow*.53 + seed + lane * .47);
-          float end = 4.6 - edge*.72 + seed*1.5;
-          if(d > end && (line > .12 || d > end+2.)) discard;
-          vec3 water = mix(vec3(.09,.65,.81),vec3(.36,.90,1.),seed);
-          if(line < .075 || d < seed*.3 || d > end || abs(p.z)<.19) water = vec3(.83,1.,1.);
+          float flow = depth - time * (2.45 + seed * .8);
+          float ripple = sin(flow * 4.2 + seed * 6.28);
+          float glint = fract(flow * .53 + seed * 2.7);
+          vec3 water = mix(vec3(.09,.65,.81), vec3(.36,.9,1.), seed + .12 * ripple) * shade;
+          if (glint < .075 || depth < .08 + seed * .2 || drop > .5) water = vec3(.83,1.,1.);
           gl_FragColor = vec4(water * mix(vec3(1.),vec3(.44,.76,.95),night),1.);
         }`} />
   </mesh>;
