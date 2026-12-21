@@ -1,138 +1,209 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { nightFactor } from '../../state/useWorldStore';
+import { useWorldStore } from '../../state/useWorldStore';
+import { getReducedMotion } from '../../hooks/useReducedMotion';
+import { daylight } from './daylight';
 import { sceneTime } from './motion';
 import { mulberry32 } from './voxel';
 
-// A painted horizon in four inks. One texel is a brush-sized square, independent of device DPR.
-// The green channel carries light, red is the cloud silhouette, blue the distant rock spires.
-function horizon() {
+const W = 768;
+const H = 200;
+/**
+ * Screen height (0..1 from the bottom) where the cloud sea gives way to the painted distance. It rises when a letter
+ * covers the lower half of a phone, so the island above it still has a sea to stand in.
+ */
+export const horizon = { value: 0.6 };
+const HORIZON_OPEN = 0.6;
+const HORIZON_SHEET = 0.8;
+
+/**
+ * Two painted strips that wrap all the way round, one brush-sized square per texel:
+ *   upper half: far cumulus towers and lost islands; lower half: the bank of cloud right on the horizon.
+ * Red = cloud, green = how much light it catches, blue = rock.
+ */
+function paint() {
   const canvas = document.createElement('canvas');
-  const w = canvas.width = 640, h = canvas.height = 240;
+  canvas.width = W;
+  canvas.height = H * 2;
   const ctx = canvas.getContext('2d')!;
-  const rng = mulberry32(2340);
-  const rect = (x: number, y: number, width: number, height: number, ink: string) => {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, W, H * 2);
+  const rng = mulberry32(6120);
+  const rect = (x: number, y: number, w: number, h: number, ink: string) => {
     ctx.fillStyle = ink;
-    ctx.fillRect(Math.round(x), Math.round(y), Math.round(width), Math.round(height));
+    // Wrap both ways, so the strip has no seam.
+    for (const o of [-W, 0, W]) ctx.fillRect(Math.round(x) + o, Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h)));
   };
-  rect(0, 0, w, h, '#000');
-  // Faraway needles of rock, capped with windswept pines.
-  for (const [x, y, size] of [[82, 130, 10], [116, 110, 16], [144, 148, 9], [232, 157, 10],
-    [426, 149, 13], [485, 122, 9], [541, 102, 16], [566, 135, 12], [606, 152, 7]]) {
-    for (let col = -size; col <= size; col += 2) {
-      const start = y + Math.floor(Math.abs(col) / 4) * 2 + Math.floor(rng() * 4);
-      rect(x + col, start, 2, size * 2.4 + rng() * 5 - Math.abs(col) * 1.85, col < 2 ? '#000081' : '#0000ad');
-      if (rng() < 0.48) {
-        const d = 2 + Math.floor(rng() * 4);
-        rect(x + col, start - d, 1, d, '#00009f');
-        rect(x + col - 1, start - 2, 3, 3, '#00009f');
-      }
+  const puff = (x: number, y: number, rx: number, ry: number, ink: string) => {
+    for (let j = 0; j < ry; j += 2) {
+      const half = rx * Math.sqrt(1 - (j / ry) ** 2);
+      rect(x - half, y - j - 2, 2 * half, 2, ink);
     }
-  }
-  // Build scalloped banks out of overlapping, stepped lobes. The illuminated rims
-  // are thinner on the shadow side, so the light agrees with the sun.
-  function puff(x: number, y: number, rx: number, ry: number, ink: string) {
-    for (let j = 0; j < ry; j++) {
-      const span = rx * Math.sqrt(1 - (j / ry) ** 2);
-      const step = j > 12 ? 2 : 1;
-      rect(x - span, y - j, 2 * span, step, ink);
+  };
+  const ball = (x: number, y: number, r: number, ink: string) => {
+    for (let j = -r; j < r; j += 2) {
+      const half = Math.sqrt(Math.max(0, r * r - j * j));
+      rect(x - half, y + j, half * 2, 2, ink);
     }
-  }
-  function bank(x: number, y: number, size: number, bright: boolean) {
-    const top = bright ? '#fffe00' : '#caff00';
-    const shadow = bright ? '#ff9500' : '#bdad00';
-    const lobes = [[0, .32, .34], [-.34, .24, .21], [.29, .21, .23],
-      [-.59, .18, .14], [.50, .22, .11], [.74, .21, .065], [-.79, .17, .047]];
-    for (const [dx, rx, ry] of lobes) {
-      const r = size * ry * (0.9 + rng() * 0.45);
-      puff(x + dx * size, y, rx * size, r, top);
+  };
+  /** A cumulus: a heap of balls, back to front and top to bottom, each lit on its crown and shaded in its lap. */
+  const cumulus = (x: number, y: number, w: number, tall: number) => {
+    const balls = Array.from({ length: 12 + Math.floor((w * tall) / 260) }, () => {
+      const up = rng() ** 1.25;
+      const spread = Math.sqrt(1 - up * 0.96);
+      return { x: x + (rng() * 2 - 1) * w * spread, y: y - up * tall, r: Math.max(5, w * (0.17 + rng() * 0.12) * (1 - up * 0.42)) };
+    }).sort((a, b) => a.y - b.y);
+    for (const b of balls) {
+      ball(b.x, b.y, b.r, '#ffff00');
+      ball(b.x - b.r * 0.1, b.y + b.r * 0.3, b.r * 0.88, '#ffb400');
+      ball(b.x - b.r * 0.16, b.y + b.r * 0.62, b.r * 0.72, '#ff6a00');
     }
-    for (const [dx, rx, ry] of lobes) {
-      puff(x + (dx - .035) * size, y, rx * size * .92, ry * size * (.48 + rng() * .28), shadow);
+    puff(x, y, w * 1.05, Math.min(tall * 0.3, 16), '#ff6a00');
+  };
+  /** A lost island: a crooked rock under a flat green, sometimes with a ruined tower. */
+  const isle = (x: number, y: number, r: number) => {
+    for (let c = -r; c <= r; c += 2) {
+      const e = 1 - Math.abs(c) / r;
+      rect(x + c, y - 2 - Math.floor(e * 2 + rng() * 2) * 2, 2, 6 + r * 1.9 * e ** 1.5 + rng() * 5, '#0000ff');
     }
-    for (let j = 0; j < 6; j++) rect(x + (rng() - 0.7) * size * 2, y + rng() * 5, size * rng() * 0.46, 1, top);
-  }
-  for (let i = 0; i < 50; i++) {
-    const x = rng() * w, y = 28 + rng() * 116;
-    rect(x, y, 6 + rng() * 25, 1, '#41ff00');
-    rect(x + 4, y - 1, 3 + rng() * 10, 1, '#37ff00');
-  }
-  for (const [x, y, s] of [[106, 87, 36], [169, 60, 21], [463, 77, 33], [534, 65, 49],
-    [51, 157, 76], [149, 175, 83], [203, 195, 64], [353, 207, 90], [489, 177, 60], [587, 154, 89]]) bank(x, y, s, false);
-  for (const [x, y, s] of [[32, 198, 126], [127, 210, 87], [178, 212, 48], [215, 233, 83], [265, 246, 73],
-    [340, 251, 75], [411, 241, 84], [472, 218, 60], [529, 202, 87], [622, 184, 126]]) bank(x, y, s, true);
+    if (r > 9) {
+      rect(x + 2, y - 18, 4, 16, '#0000ff');
+      rect(x + 1, y - 20, 6, 3, '#0000ff');
+    } else rect(x - 1, y - 9, 2, 6, '#0000ff');
+  };
+  for (const [x, w, h] of [[62, 66, 64], [214, 44, 30], [338, 78, 78], [474, 40, 34], [588, 84, 58], [710, 38, 42]]) cumulus(x, H - 2, w, h);
+  for (const [x, y, r] of [[148, 150, 11], [268, 138, 8], [420, 142, 13], [520, 156, 8], [668, 140, 10]]) isle(x, y, r);
+  for (let n = 0; n < 26; n++) rect(rng() * W, 10 + rng() * 120, 8 + rng() * 34, 2, '#5cc000');
+  for (let n = 0; n < 17; n++) cumulus((n / 17) * W + rng() * 26, H * 2 - 2, 30 + rng() * 34, 12 + rng() * 24);
+
   const map = new THREE.CanvasTexture(canvas);
   map.minFilter = map.magFilter = THREE.NearestFilter;
+  map.wrapS = THREE.RepeatWrapping;
   map.generateMipmaps = false;
   return map;
 }
 
 const fragment = /* glsl */ `
-uniform float night, aspect, time, drift;
+uniform float HOR, moon, orb, stars, aspect, time, turn;
+uniform vec2 sunAt;
 uniform sampler2D atlas;
-varying vec2 uvSky;
+uniform vec3 zenith, mid, low, hor, discC, glowC, lit, shade;
+varying vec2 vUv;
 float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056,.00583715)))); }
 void main() {
-  vec2 uv = uvSky;
-  float y = uv.y;
-  vec3 day = mix(vec3(1.,.91,.745),vec3(.53,.84,.93),smoothstep(.08,.59,y));
-  day = mix(day,vec3(.205,.535,.83),smoothstep(.50,1.1,y));
-  vec3 dusk = mix(vec3(.66,.46,.68),vec3(.19,.29,.57),smoothstep(.02,.53,y));
-  dusk = mix(dusk,vec3(.036,.073,.202),smoothstep(.37,.99,y));
-  vec3 col = mix(day,dusk,night);
-  vec2 scale = vec2(aspect,1.);
-  vec2 px = floor(uv*scale*265.)+.5;
+  vec2 scale = vec2(aspect, 1.);
+  float ROWS = 270.;
+  vec2 px = floor(vUv * scale * ROWS) + .5;      // the brush
+  vec2 uv = px / ROWS / scale;
+  float y = (uv.y - HOR) / (1. - HOR);           // 0 at the horizon, 1 at the top
+
+  // Dithered bands between four inks.
+  float yd = y + (hash(px) - .5) * .035;
+  vec3 col = mix(hor, low, smoothstep(-.06, .26, yd));
+  col = mix(col, mid, smoothstep(.16, .62, yd));
+  col = mix(col, zenith, smoothstep(.5, 1.15, yd));
+
+  // Stars, with the odd four-pointed one.
   vec2 st = px / 13.;
   float v = hash(floor(st));
-  vec2 ray = abs(fract(st)*13.-vec2(2.+floor(fract(v*84.)*9.),2.+floor(fract(v*412.)*9.))-.5);
-  float star = step(max(ray.x,ray.y),.1) + step(.964,v)*step(min(ray.x,ray.y),.1)*step(max(ray.x,ray.y),1.1);
-  col += night * smoothstep(.18,.63,y) * step(.59,v) * (.56+.24*sin(time*1.65+v*64.)) * star;
-  // A short meteor crosses the upper sky occasionally, in stepped pixels.
+  vec2 ray = abs(fract(st) * 13. - vec2(2. + floor(fract(v * 84.) * 9.), 2. + floor(fract(v * 412.) * 9.)) - .5);
+  float star = step(max(ray.x, ray.y), .1) + step(.964, v) * step(min(ray.x, ray.y), .1) * step(max(ray.x, ray.y), 1.1);
+  col += stars * smoothstep(.02, .5, y) * step(.55, v) * (.55 + .3 * sin(time * 1.65 + v * 64.)) * star;
+  // A meteor now and then.
   float phase = mod(time + 5., 23.);
-  vec2 meteor = px / 265. - vec2(aspect * .25 + phase * .32, .92 - phase * .16);
-  float tail = smoothstep(-.14, .0, meteor.x) * step(meteor.x, .0);
-  float thin = 1. - smoothstep(.001, .0045, abs(meteor.y + meteor.x * .5));
-  col += vec3(.8,.91,1.) * night * tail * thin * smoothstep(.0,.22,phase) * (1. - smoothstep(.54,.85,phase));
-  vec2 sun = (uv - vec2(.808,aspect<.9 ? .769 : .784))*scale;
-  float radius = min(.052,aspect*.073);
-  vec2 d = (floor(sun*265.)+.5)/265.;
-  float glow = exp(-length(sun)/radius*.67);
-  col += mix(vec3(.52,.32,.1),vec3(.23,.32,.56),night)*glow;
-  float disc = 1.-step(radius,length(d));
-  float bite = 1.-step(radius*.90,length(d-vec2(.42,.32)*radius));
-  col = mix(col,mix(vec3(1.,.98,.82),vec3(.91,.96,1.),night),disc*(1.-night*bite));
-  vec2 horizonUV = vec2(.5+(uv.x-.5)*min(.95,aspect*.375)+drift+.009*sin(time*.032),y);
-  vec3 ink = texture2D(atlas,horizonUV).rgb;
-  col = mix(col, mix(vec3(.275,.57,.765),vec3(.11,.13,.36),night),ink.b*.65);
-  vec3 cloud = mix(mix(vec3(.38,.70,.96), vec3(1.,.99,.91),ink.g),
-                   mix(vec3(.10,.14,.33),vec3(.45,.51,.80),ink.g),night);
-  col = mix(col,cloud,ink.r*mix(.78,.94,smoothstep(.15,.45,y)));
-  col += (hash(gl_FragCoord.xy)-.5)/255.;
-  gl_FragColor = vec4(col,1.);
+  vec2 meteor = px / ROWS - vec2(aspect * .3 + phase * .32, .97 - phase * .16);
+  float tail = smoothstep(-.14, 0., meteor.x) * step(meteor.x, 0.) * (1. - smoothstep(.001, .0045, abs(meteor.y + meteor.x * .5)));
+  col += vec3(.8, .91, 1.) * max(0., stars - .4) * 1.6 * tail * smoothstep(0., .22, phase) * (1. - smoothstep(.54, .85, phase));
+
+  // Sun or moon, and the light it throws into the air.
+  vec2 d = (uv - sunAt) * scale;
+  float R = min(.05, aspect * .07);
+  float r = length(d);
+  float halo = exp(-r / R * .42);
+  col = mix(col, glowC, halo * mix(.62, .4, moon) * orb);
+  col += discC * exp(-r / R * 1.3) * .32 * orb;
+  float disc = 1. - step(R, r);
+  float bite = moon * (1. - step(R * .9, length(d - vec2(.42, .32) * R)));
+  col = mix(col, discC, disc * (1. - bite) * orb);
+
+  // The two painted strips slide past at different speeds as the view turns.
+  float reach = ROWS / ${W.toFixed(1)};
+  vec2 far = vec2(uv.x * aspect * reach + turn * 2. + time * .00035, (uv.y - HOR + .035) * ROWS / ${H.toFixed(1)});
+  vec2 near = vec2(uv.x * aspect * reach + turn * 3. + time * .0009, (uv.y - HOR + .05) * ROWS / ${H.toFixed(1)});
+  float warm = halo * orb;
+  if (far.y > .03 && far.y < .97) {
+    vec3 ink = texture2D(atlas, vec2(far.x, .5 + far.y * .5)).rgb;
+    col = mix(col, mix(shade, low, .35), ink.b * .42 * (1. - disc));
+    vec3 c = mix(mix(shade, low, .45), mix(lit, hor, .25), ink.g) + glowC * warm * .35 * ink.g;
+    col = mix(col, c, ink.r * mix(.5, .86, smoothstep(.35, .0, far.y)) * mix(.72, 1., ink.g));
+  }
+  if (near.y > .03 && near.y < .97) {
+    vec3 ink = texture2D(atlas, vec2(near.x, near.y * .5)).rgb;
+    vec3 c = mix(shade, lit, ink.g) + glowC * warm * .3 * ink.g;
+    col = mix(col, mix(c, low, .12), ink.r);
+  }
+  // Below the horizon the sea covers this; where it breaks up, more of the same cloud shows through.
+  if (uv.y < HOR - .027) col = mix(mix(shade, lit, .416), low, .12);
+  gl_FragColor = vec4(col, 1.);
+  #include <colorspace_fragment>
 }`;
 
 export function Sky() {
   const material = useRef<THREE.ShaderMaterial>(null);
-  const uniforms = useMemo(() => ({
-    atlas: { value: horizon() }, night: { value: 0 }, aspect: { value: 1 },
-    time: { value: 0 }, drift: { value: 0 },
-  }), []);
+  const uniforms = useMemo(
+    () => ({
+      atlas: { value: paint() },
+      HOR: horizon,
+      moon: { value: 0 }, orb: { value: 1 }, stars: { value: 0 }, aspect: { value: 1 }, time: { value: 0 }, turn: { value: 0 },
+      sunAt: { value: new THREE.Vector2(0.8, 0.8) },
+      zenith: { value: daylight.zenith }, mid: { value: daylight.mid }, low: { value: daylight.low }, hor: { value: daylight.horizon },
+      discC: { value: daylight.disc }, glowC: { value: daylight.glow }, lit: { value: daylight.lit }, shade: { value: daylight.shade },
+    }),
+    [],
+  );
   useEffect(() => () => uniforms.atlas.value.dispose(), [uniforms]);
-  useFrame(({ size, camera }) => {
-    if (!material.current) return;
-    const uniforms = material.current.uniforms;
-    uniforms.night.value = nightFactor.current;
-    uniforms.aspect.value = size.width / Math.max(1, size.height);
-    uniforms.time.value = sceneTime.current;
-    uniforms.drift.value = camera.matrixWorld.elements[8] * 0.024;
+  useFrame(({ size, camera }, dt) => {
+    const u = material.current?.uniforms;
+    if (!u) return;
+    const sheet = useWorldStore.getState().selectedId !== null && size.width < 768 && (size.height > 570 || size.width <= size.height);
+    horizon.value = getReducedMotion() ? (sheet ? HORIZON_SHEET : HORIZON_OPEN) : THREE.MathUtils.damp(horizon.value, sheet ? HORIZON_SHEET : HORIZON_OPEN, 5, Math.min(dt, 0.1));
+    u.HOR.value = horizon.value;
+    const e = camera.matrixWorld.elements;
+    const az = Math.atan2(e[8], e[10]);
+    const aspect = size.width / Math.max(1, size.height);
+    u.aspect.value = aspect;
+    u.time.value = sceneTime.current;
+    u.turn.value = -az / (Math.PI * 2);
+    u.moon.value = daylight.moon;
+    u.orb.value = daylight.orb;
+    u.stars.value = daylight.stars;
+    // The disc stands on the side the light comes from, whichever way the visitor turns.
+    const narrow = aspect < 0.9;
+    const x = 0.5 + Math.sin(daylight.az * (Math.PI / 180) - az) * (narrow ? 0.36 : 0.4);
+    u.sunAt.value.set(x, horizon.value + 0.02 + (daylight.el / 90) * (narrow ? 0.36 : 0.5) * ((1 - horizon.value) / 0.4));
+    // Shader materials get their own copy of plain colours; keep them pointing at the shared palette.
+    u.zenith.value = daylight.zenith;
+    u.mid.value = daylight.mid;
+    u.low.value = daylight.low;
+    u.hor.value = daylight.horizon;
+    u.discC.value = daylight.disc;
+    u.glowC.value = daylight.glow;
+    u.lit.value = daylight.lit;
+    u.shade.value = daylight.shade;
   });
   return (
     <mesh renderOrder={-1000} frustumCulled={false} raycast={() => null}>
       <planeGeometry args={[2, 2]} />
-      <shaderMaterial ref={material} uniforms={uniforms} depthTest={false} depthWrite={false} toneMapped={false}
-        vertexShader="varying vec2 uvSky; void main(){ uvSky = uv; gl_Position = vec4(position.xy,1.,1.); }"
-        fragmentShader={fragment} />
+      <shaderMaterial
+        ref={material}
+        uniforms={uniforms}
+        depthTest={false}
+        depthWrite={false}
+        toneMapped={false}
+        vertexShader="varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }"
+        fragmentShader={fragment}
+      />
     </mesh>
   );
 }

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import type { Chunk } from '../../types/chunk';
 import { generateChunk } from './biomes';
 import { Features } from './features';
+import { Flora } from './features/Weatherwork';
 import { Resident } from './features/Resident';
 import { LavaEmbers } from './LavaEmbers';
 import { boxesGeometry, meshGrid } from './mesher';
@@ -18,7 +19,8 @@ export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
   const decor = useMemo(() => boxesGeometry(data.decor), [data]);
   const glowDecor = useMemo(() => boxesGeometry(data.glowDecor), [data]);
   const vines = useMemo(() => vinesGeometry(data.vines), [data]);
-  useDisposeGeometries([meshed.solid, meshed.glow, meshed.water, decor, glowDecor, vines]);
+  const flora = useMemo(() => boxesGeometry(data.flora, data.floraSway), [data]);
+  useDisposeGeometries([flora, meshed.solid, meshed.glow, meshed.water, decor, glowDecor, vines]);
 
   return (
     <group>
@@ -28,6 +30,7 @@ export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
       {meshed.glow && <GlowMesh geometry={meshed.glow} />}
       {meshed.water && <WaterMesh geometry={meshed.water} />}
       {vines && <Vines geometry={vines} />}
+      {flora && <Flora geometry={flora} />}
       <Features features={data.features} seed={chunk.id} />
       {data.lavaSurface.length > 0 && <LavaEmbers sources={data.lavaSurface} seed={chunk.id} />}
       {chunk.avatar && <Resident data={data} seed={chunk.id} />}

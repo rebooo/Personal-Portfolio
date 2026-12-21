@@ -7,11 +7,11 @@ import { DIRT } from './underside';
 import { cherry, pine } from './trees';
 import { bookPile, hidesView, lanternPost, planter, runePlate, runeStone, spot } from './decor';
 
-const COBBLE = [0x8a8a8a, 0x6f7272];
+const COBBLE = [0x8f8a98, 0x9a95a2, 0x848090];
 const MOSS_PATCH = 0x5d7a3a;
-const MOSS = [0x3f6b2f, 0x4a7a35, 0x35602a];
+const MOSS = [0x3f7a4c, 0x4f8d50, 0x64a054];
 const WALL = [0x8a8a8a, 0x7b7e84, 0x6f7272];
-const PATH = [0x8a8a8a, 0x6f7272, 0x7d7f86, 0x9a9a9a];
+const PATH = [0x9c96a4, 0x918b9a, 0xa59fac, 0x968fa0];
 const MOSS_VOX = [0x4a7a35, 0x3f6b2f, 0x5d7a3a];
 const BASE = 3;
 
@@ -94,18 +94,22 @@ export const library: BiomeSpec = {
     const [ai, aj] = c.anchor;
     s.court = [ai + 3, aj];
     // Terraced stone garden: 3 retaining-wall steps climbing towards the back.
-    const garden = c.claim(6, 3, { name: 'terraced garden', margin: 2, apron: 1, h: BASE, prefer: (ci, cj) => Math.hypot(ci - ai, cj - aj) * 0.45 - ci * 0.2 });
+    let garden: Rect | null = null;
+    for (const [w, d] of [[6, 3], [6, 2], [4, 3], [4, 2]] as const) {
+      garden = c.claim(w, d, { margin: 2, apron: 1, h: BASE, prefer: (ci, cj) => Math.hypot(ci - ai, cj - aj) * 0.45 - ci * 0.2 });
+      if (garden) break;
+    }
     s.garden = garden;
     if (garden) {
       for (let i = garden.i0; i < garden.i0 + garden.w; i++) {
-        const step = Math.floor((i - garden.i0) / 2);
+        const step = Math.floor((i - garden.i0) / 2) + (garden.w < 6 ? 1 : 0);
         for (let j = garden.j0; j < garden.j0 + garden.d; j++) c.H[i][j] = BASE + 2 - step;
       }
     }
     // Lectern with the floating book, a few steps in front of the shelves.
     s.lectern = c.claim(2, 2, { name: 'lectern', margin: 2, apron: 1, h: BASE, prefer: (ci, cj) => -Math.abs(Math.hypot(ci - ai, cj - aj) - 3.6) * 0.8 });
-    // Ruined archway somewhere along the island's front half.
-    s.arch = c.claim(1, 4, { name: 'archway', margin: 2, apron: 1, h: BASE, prefer: (ci, cj) => Math.hypot(ci - ai, cj - aj) * 0.3 + (ci > c.shape.cx ? 0.5 : 0) });
+    // Ruined archway, anywhere that does not wall off the view into the court.
+    s.arch = c.claim(1, 4, { name: 'archway', margin: 2, apron: 1, h: BASE, prefer: (ci, cj) => Math.hypot(ci - ai, cj - aj) * 0.3 - (hidesView(ci, cj, s.court[0], s.court[1], 9, 8) ? 5 : 0) });
   },
   relief: (c) => {
     const spots = c.scatter(2, 5, 3, undefined, (i, j) => Math.hypot(i - c.shape.cx, j - c.shape.cz) * 0.3);
@@ -114,19 +118,23 @@ export const library: BiomeSpec = {
   top: (c, i, j, h) => {
     const s = st(c);
     const inGarden = inRect(s.garden, i, j);
-    if (inGarden) return h >= BASE + 2 ? MOSS[1] : c.pick(MOSS);
+    if (inGarden) return h >= BASE + 2 ? MOSS[1] : c.drift(MOSS, i, j);
     const near = Math.hypot(i - s.court[0], j - s.court[1]);
-    if (near <= 3.4 && c.rim(i, j) >= 2) return c.rng() < 0.25 ? MOSS_PATCH : c.pick(COBBLE);
-    return c.pick(MOSS);
+    if (near <= 3.4 && c.rim(i, j) >= 2) return c.rng() < 0.12 ? MOSS_PATCH : c.pick(COBBLE);
+    return c.drift(MOSS, i, j);
   },
   body: (c, i, j, k) => {
     const s = st(c);
     if (inRect(s.garden, i, j) && k >= BASE - 1) return c.pick(WALL);
-    return Math.hypot(i - s.court[0], j - s.court[1]) <= 3.4 ? 0x6f7272 : c.pick(DIRT);
+    return Math.hypot(i - s.court[0], j - s.court[1]) <= 3.4 ? 0x7a7583 : DIRT[k % 2];
   },
   decorate: (c) => {
     const s = st(c);
     const [ai, aj] = c.anchor;
+    if (s.shelves) {
+      const [bx, bz] = columnToLocal(s.shelves.i0 + 1, s.shelves.j0 + s.shelves.d - 2);
+      c.features.push({ kind: 'boo', pos: [bx - 0.42, BASE * VOXEL + 0.42, bz + 0.1], peek: [0, 0.74, 0], yaw: 0.9 });
+    }
     // Extra bookshelves beside the prop one (the chunk's own `bookshelf` prop is the middle one).
     if (s.shelves) {
       const offs = shelfOffsets(s.shelves);
@@ -163,9 +171,9 @@ export const library: BiomeSpec = {
     // Terraced garden: planters + small plants, rune stones on the top terrace.
     if (s.garden) {
       const g = s.garden;
-      for (let step = 0; step < 3; step++) {
+      for (let step = 0; step < g.w / 2; step++) {
         const i = g.i0 + step * 2;
-        for (const j of [g.j0 + 1, g.j0 + 2]) {
+        for (const j of [g.j0 + 1, g.j0 + 2].filter((q) => q < g.j0 + g.d)) {
           if (step === 0 && j === g.j0 + 2) {
             const [x, , z] = spot(c, i, j, 0.02);
             runeStone(c, [x + 0.25, c.H[i][j] * VOXEL, z + 0.3], 0.2, step === 0 ? 0xb48cff : 0x7fe8ff);
@@ -184,10 +192,15 @@ export const library: BiomeSpec = {
       }
     }
 
-    if (s.arch) arch(c, s.arch);
-    // A few ruin pillars of broken heights.
+    if (s.arch) {
+      arch(c, s.arch);
+      // The night librarian keeps watch from the lintel.
+      const [ox, oz] = columnToLocal(s.arch.i0, s.arch.j0 + 1);
+      c.features.push({ kind: 'keeper', who: 'owl', pos: [ox, c.grid.top(s.arch.i0, s.arch.j0 + 1) * VOXEL, oz], yaw: 0.6 });
+    }
+    // A few ruin pillars of broken heights – never between the visitor and the reading court.
     const near = (i: number, j: number) => -Math.hypot(i - ai, j - aj) * 0.3 + c.rim(i, j) * 0.1;
-    c.scatter(3, 3, 2, undefined, near).forEach(([i, j], n) => ruinPillar(c, i, j, 2 + n));
+    c.scatter(3, 3, 2, (i, j) => !hidesView(i, j, s.court[0], s.court[1], 9, 4.4), near).forEach(([i, j], n) => ruinPillar(c, i, j, 2 + n));
 
     // Warm hanging lanterns (emissive + glow sprite, no light) along the paths; one real standing lantern in the courtyard.
     const lanes = c.paths.filter((p) => p.length > 5).sort((a, b) => b.length - a.length);
@@ -230,8 +243,13 @@ export const library: BiomeSpec = {
 
     // Pines ring the rim; the courtyard stays open.
     const crowns: Vec3[] = [];
-    for (const [i, j] of c.scatter(6, 2, 1, (a, b) => c.rim(a, b) <= 3.2 && Math.hypot(a - s.court[0], b - s.court[1]) > 4 && !hidesView(a, b, s.court[0], s.court[1]) && !hidesView(a, b, ai, aj, 6), (a, b) => -c.rim(a, b))) {
+    for (const [i, j] of c.scatter(6, 2, 1, (a, b) => c.rim(a, b) <= 3.2 && Math.hypot(a - s.court[0], b - s.court[1]) > 4 && !hidesView(a, b, s.court[0], s.court[1], 9, 7) && !hidesView(a, b, ai, aj, 6, 5), (a, b) => -c.rim(a, b))) {
       crowns.push(crowns.length === 0 || crowns.length === 2 ? cherry(c, i, j) : pine(c, i, j, c.rng() < 0.55));
+    }
+    for (const [i, j] of c.freeCells(0, (a, b) => Math.hypot(a - s.court[0], b - s.court[1]) > 3.2)) {
+      const [x, y, z] = c.surf(i, j);
+      const n = Math.floor(c.rng() * 3);
+      for (let q = 0; q < n; q++) c.sprig([x + (c.rng() - 0.5) * 0.44, y, z + (c.rng() - 0.5) * 0.44], 0.1 + c.rng() * 0.16, c.pick([0x3b7a4a, 0x4f9152, 0x6aa65a]), c.rng() < 0.16 ? c.pick([0xd9c2ff, 0xfff1f4, 0xff9fb4]) : undefined);
     }
     const patches: Vec3[] = [];
     for (const [i, j] of c.scatter(3, 3, 1)) patches.push(c.surf(i, j));

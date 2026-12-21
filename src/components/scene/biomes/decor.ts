@@ -10,9 +10,15 @@ export const IRON = 0x4a4d55;
 export const BOOKS = [0xc0392b, 0x2e86c1, 0x27ae60, 0xf1c40f, 0x8e44ad, 0xecf0f1, 0xe67e22];
 const LEAFS = [0x3f7a2a, 0x4f8f34, 0x5a9f3c, 0x48873a];
 
-/** True when a tall object at column (i, j) would stand between the iso camera (at +x +z) and the focal point (ci, cj). */
-export const hidesView = (i: number, j: number, ci: number, cj: number, radius = 8, width = 3.6) =>
-  i + j - (ci + cj) > -1 && Math.abs(i - j - (ci - cj)) < width && Math.hypot(i - ci, j - cj) < radius;
+/** Ground direction from the islands towards the opening camera (24° off +z, see `DIR` in CameraRig). */
+const VIEW: [number, number] = [Math.sin((24 * Math.PI) / 180), Math.cos((24 * Math.PI) / 180)];
+
+/** True when a tall object at column (i, j) would stand between the opening camera and the focal point (ci, cj). */
+export const hidesView = (i: number, j: number, ci: number, cj: number, radius = 8, width = 3.6) => {
+  const nearer = (i - ci) * VIEW[0] + (j - cj) * VIEW[1];
+  const aside = (i - ci) * VIEW[1] - (j - cj) * VIEW[0];
+  return nearer > -0.7 && nearer < radius && Math.abs(aside) < width * 0.75;
+};
 
 /** World-local centre of a column, with a random sub-cell offset. */
 export function spot(c: Ctx, i: number, j: number, spread = 0.2): Vec3 {

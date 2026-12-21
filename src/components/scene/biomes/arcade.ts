@@ -7,8 +7,8 @@ export const arcade: BiomeSpec = {
   keepOut: 1, clearingH: 3, grassy: true, magma: [0, 0],
   path: [0xb8a283, 0xa3957a],
   height: (c, i, j) => c.noise(i, j) > 0.7 ? 4 : 3,
-  top: (c) => c.pick([0x52a975, 0x75b857, 0x6bb860]),
-  body: (c) => c.pick([0x75563c, 0x805c43, 0x795940]),
+  top: (c, i, j) => c.drift([0x4fa878, 0x66b66a, 0x83c262], i, j),
+  body: (_c, _i, _j, k) => (k % 2 ? 0x8a6248 : 0x7c5641),
   plan(c) {
     const pad = c.claim(5, 4, { h: 3, margin: 1, name: 'arcade stage' });
     c.setAnchor(pad ? pad.i0 + 2 : Math.round(c.shape.cx), pad ? pad.j0 + 2 : Math.round(c.shape.cz));
@@ -22,9 +22,9 @@ export const arcade: BiomeSpec = {
     c.box([x, y + 0.67, z + 0.44], [0.16, 0.045, 0.02], oak);
     c.box([x, y + 1.46, z - 0.15], [1.23, 1.04, 0.66], red);
     c.box([x, y + 1.48, z + 0.2], [1.01, 0.7, 0.08], ink);
-    c.lit([x, y + 1.48, z + 0.25], [0.85, 0.54, 0.035], 0x39736c);
-    c.lit([x, y + 1.45, z + 0.28], [0.42, 0.1, 0.035], 0xffce79);
-    for (const dx of [-0.16, 0, 0.16]) c.lit([x + dx, y + 1.55, z + 0.28], [0.1, 0.13, 0.035], 0xffce79);
+    c.features.push({ kind: 'screen', pos: [x, y + 1.48, z + 0.27] });
+    c.features.push({ kind: 'keeper', who: 'player', pos: [x + 0.05, y + 0.2, z + 0.93], yaw: Math.PI });
+    c.features.push({ kind: 'boo', pos: [x - 0.95, y + 1.86, z - 1.55], peek: [-0.12, 0.92, 0], yaw: 0.45 });
     c.box([x, y + 2.01, z - 0.07], [1.37, 0.2, 0.94], oak);
     c.box([x, y + 1.02, z + 0.19], [1.36, 0.14, 1.02], red);
     c.box([x - 0.32, y + 1.17, z + 0.46], [0.09, 0.18, 0.09], ink);
@@ -87,11 +87,11 @@ export const arcade: BiomeSpec = {
     }
     for (const [i, j] of c.scatter(9, 1)) {
       const [px, py, pz] = c.surf(i, j);
-      for (const dx of [-.1, .08]) {
-        const h = .12 + c.rng() * .16;
-        c.box([px + dx, py + h / 2, pz], [.055, h, .055], 0x49833d);
-        c.box([px + dx, py + h, pz], .13, c.pick([0xfffbde, 0xff8c6b, 0xffd946]));
-      }
+      for (const dx of [-.1, .08]) c.sprig([px + dx, py, pz], .14 + c.rng() * .16, 0x4d9a55, c.pick([0xfffbde, 0xff8c6b, 0xffd946]));
+    }
+    for (const [i, j] of c.freeCells(0)) {
+      const [px, py, pz] = c.surf(i, j);
+      for (let q = 0; q < 2; q++) c.sprig([px + (c.rng() - .5) * .44, py, pz + (c.rng() - .5) * .44], .1 + c.rng() * .12, c.pick([0x3f9068, 0x57a860, 0x74b45a]));
     }
   },
 };

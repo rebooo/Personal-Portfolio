@@ -1,5 +1,25 @@
 # Project updates
 
+## 2026-12-21
+
+Local experiment "Above the Weather" on `experiment/astra-creative-direction` (not merged or deployed):
+
+- Replaced the separate cloud bands with a rolling voxel cloud sea that catches the islands' shadows and hides their roots.
+- Added a continuous time of day (dawn, midday, golden hour, sunset, night) with one matching sun, sky, cloud and lamp palette; the site opens at golden hour.
+- Repainted the sky as two wrapping strips that slide past as the view turns.
+- Swapped the Summit and Workshop cells and re-stepped the elevations so the tallest landmarks stand at the back.
+- Painted voxel surfaces with pixel grain, lit edges and overhanging turf, and grouped ground colours into soft patches.
+- Rebuilt the Beacon as a lighthouse with a turning lamp and a pelican postmaster.
+- Added wind-blown grass and flowers, drifting cherry petals, a streaming summit flag, a playable-looking arcade screen, and mist where the falls land.
+- Added a post-runner who delivers to every connected island over the bridges and stepping stones.
+- Added a smith, an owl, a goat, a cat, ducks and an arcade player, and turned the birds into gulls.
+- Added a whale that travels under the clouds and surfaces about every half minute.
+- Hid a ghost named Boo on every island, with a log, hints, and sky lanterns once all are found.
+- Added an arrival: islands surface through the clouds as the camera settles.
+- Redesigned the interface as hour-tinted boards and airmail letters with stamps and postmarks, and replaced the day/night button with a draggable sun dial.
+- Fixed Map and Reset view freezing the camera after the view had been turned.
+- Kept the pond, arch, pines and cacti from blocking the opening view of each island.
+
 ## 2026-12-16
 
 - Merged Sky Post into `main` and updated the handoff to say it is no longer local-only.

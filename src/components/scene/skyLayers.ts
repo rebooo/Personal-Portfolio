@@ -1,14 +1,15 @@
 import { sceneExtents } from './layout';
 
+/** Height of the cloud sea (world units). Islands ride above it; their deepest roots reach under. */
+export const SEA_LEVEL = -4.6;
+
 /**
  * Altitude layers of the sky, derived from the REAL extents of the generated archipelago (per-chunk elevation, tallest
  * surface, deepest underside tip) so clouds and birds keep clear of the islands whatever the data is.
  *
- *   high clouds   ─ well above everything (a soft ceiling, fades in when zooming out)
- *   birds         ─ above the near clouds
- *   near clouds   ─ just above the tallest surface
+ *   birds         ─ above everything
  *   islands
- *   low clouds    ─ well below the deepest tip (the "sea of clouds" seen when zoomed out)
+ *   cloud sea     ─ around the island roots (`CloudSea.tsx`)
  */
 export function skyLayers() {
   const e = sceneExtents();
@@ -21,9 +22,8 @@ export function skyLayers() {
     radius: e.radius,
     cx: e.cx,
     cz: e.cz,
-    near: [top + 1.0, top + 3.0] as [number, number],
     birds: top + 5.6,
-    high: [top + 9.5, top + 16.5] as [number, number],
-    low: [bottom - 19, bottom - 9] as [number, number],
+    /** Mean surface of the cloud sea: the island roots dip into it. */
+    sea: SEA_LEVEL,
   };
 }

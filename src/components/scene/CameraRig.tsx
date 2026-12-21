@@ -6,6 +6,7 @@ import { CHUNK_GAP, chunks, getChunk, worldBox } from '../../data/loadChunks';
 import { useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { chunkLayout, sceneExtents, worldYRange } from './layout';
+import { SEA_LEVEL } from './skyLayers';
 import { characterVisibility } from './occlusion';
 import { MAX_DT, interaction, residentPose, smoothstep01 } from './motion';
 
@@ -22,8 +23,9 @@ const POLAR_MAX = THREE.MathUtils.degToRad(64);
 // trees, peaks) down to the deepest underside tip, plus room for the bob.
 const Y_RANGE = worldYRange();
 const Y_TOP = Y_RANGE.top + 0.35;
-const Y_BOTTOM = Y_RANGE.bottom - 0.35;
-const TARGET_Y = (Y_TOP + Y_BOTTOM) / 2 + 1.15;
+// Roots under the cloud sea are not part of the picture.
+const Y_BOTTOM = Math.max(Y_RANGE.bottom - 0.35, SEA_LEVEL);
+const TARGET_Y = (Y_TOP + Y_BOTTOM) / 2;
 
 const HUD_PAD = 130; // px reserved for HUD / breathing room when fitting vertically
 const NARROW = 768;
@@ -87,13 +89,13 @@ const ORBIT_COOLDOWN_S = 1.2;
 const SEARCH_RETRY_S = 0.5;
 /** Never orbit on its own while the visitor is turning the view, nor for this long after. */
 const USER_GRACE_MS = 1000;
-/** Zoom-out limit relative to the fit zoom: far enough to reveal the sea of clouds around the archipelago. */
-export const MIN_FACTOR = 0.32;
+/** Zoom-out limit relative to the fit zoom: the archipelago alone in its sea of clouds (and still inside `CloudSea`). */
+const MIN_FACTOR = 0.55;
 const MAX_FACTOR = 4.5; // chunks are bigger and carry fine detail: allow a closer look
 
 /**
- * Fit zoom (px per world unit) of the current viewport, published for the cloud layers: they fade in as
- * `camera.zoom / cameraFit.current` falls from 1 (everything just fits) towards `MIN_FACTOR`.
+ * Fit zoom (px per world unit) of the current viewport, published for the mail balloon: it slips out of
+ * frame as `camera.zoom / cameraFit.current` rises above 1 (everything just fits).
  */
 export const cameraFit = { current: 1 };
 
@@ -116,8 +118,8 @@ const EXTREMES: [number, number, number][] = (() => {
       const rz = oz + hz - worldBox.cz;
       out.push([rx, l.topY + 0.35 - TARGET_Y, rz], [rx, oy - 1.3 - TARGET_Y, rz]);
     }
-    for (const t of l.data.tips) out.push([ox + t[0] - worldBox.cx, oy + t[1] - 0.35 - TARGET_Y, oz + t[2] - worldBox.cz]);
-    out.push([ox - worldBox.cx, l.bottomY - 0.35 - TARGET_Y, oz - worldBox.cz]);
+    for (const t of l.data.tips) out.push([ox + t[0] - worldBox.cx, Math.max(oy + t[1] - 0.35, SEA_LEVEL) - TARGET_Y, oz + t[2] - worldBox.cz]);
+    out.push([ox - worldBox.cx, Math.max(l.bottomY - 0.35, SEA_LEVEL) - TARGET_Y, oz - worldBox.cz]);
   }
   return out;
 })();
@@ -151,6 +153,11 @@ function computeFit(w: number, h: number): number {
   const zy = Math.min(h - 12, Math.max(100, h - HUD_PAD) * 1.17) / (2 * ey * margin);
   return Math.max(4, Math.min(zx, zy));
 }
+
+/** Arrival: seconds it takes to come up out of a wide, turned, low view and settle on the opening one. */
+const ARRIVAL_S = 4.2;
+const ARRIVAL_ZOOM = 0.62;
+const ARRIVAL_TURN = THREE.MathUtils.degToRad(-34);
 
 /** What the camera is framing: the whole world, or one chunk shifted into the free half beside the drawer. */
 interface Frame {
@@ -398,8 +405,12 @@ export function CameraRig() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const arrival = useRef(reduced ? 1 : 0);
+
   const onStart = useCallback(() => {
     interaction.active = true;
+    arrival.current = 1; // the visitor has taken the wheel
+    window.dispatchEvent(new Event('map-steered'));
   }, []);
   const onEnd = useCallback(() => {
     interaction.active = false;
@@ -645,6 +656,19 @@ export function CameraRig() {
 
     if (!f.follow) follow.current.active = false;
 
+    if (arrival.current < 1) {
+      if (store.selectedId !== null || store.listView !== null || reducedRef.current) arrival.current = 1;
+      else {
+        if (store.sceneReady) arrival.current = Math.min(1, arrival.current + dt / ARRIVAL_S);
+        const left = Math.pow(1 - arrival.current, 3.2);
+        viewDir(Math.atan2(DIR.x, DIR.z) + ARRIVAL_TURN * left, Math.acos(DIR.y) + (POLAR_MAX - Math.acos(DIR.y)) * left, _off);
+        cam.position.copy(t).addScaledVector(_off, DIST);
+        cam.zoom = fit * (1 - (1 - ARRIVAL_ZOOM) * left);
+        cam.lookAt(t);
+        cam.updateProjectionMatrix();
+      }
+    }
+
     if (f.follow && store.selectedId !== null) {
       // ── About Me: follow the owner's character with a critically damped spring (no overshoot, eased start). ──
       const fl = follow.current;
@@ -699,8 +723,10 @@ export function CameraRig() {
       cam.lookAt(t);
     } else if (gliding.current) {
       if (resetting.current) {
-        const az = controls.getAzimuthalAngle();
-        const polar = controls.getPolarAngle();
+        // From the camera itself: the controls do not refresh their own angles while they are disabled for a glide.
+        _off.copy(cam.position).sub(t);
+        const az = Math.atan2(_off.x, _off.z);
+        const polar = Math.acos(THREE.MathUtils.clamp(_off.y / _off.length(), -1, 1));
         const turn = wrapAngle(Math.atan2(DIR.x, DIR.z) - az);
         const tilt = Math.acos(DIR.y) - polar;
         const k = 1 - Math.exp(-GLIDE_LAMBDA * dt);
@@ -756,6 +782,7 @@ export function CameraRig() {
     const paused =
       reducedRef.current ||
       gliding.current ||
+      arrival.current < 1 ||
       interaction.active ||
       performance.now() - interaction.lastEnd < AUTO_RESUME_MS ||
       store.hoveredId !== null ||

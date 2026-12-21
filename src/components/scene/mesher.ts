@@ -48,6 +48,10 @@ class Builder {
   col: number[] = [];
   centre: number[] = [];
   phase: number[] = [];
+  /** Painted-surface data of the opaque voxels: face uv (v = up on side faces), open edges, and the turf overhead. */
+  uv: number[] = [];
+  rim: number[] = [];
+  turf: number[] = [];
   idx: number[] = [];
   vertexCount = 0;
 
@@ -61,6 +65,11 @@ class Builder {
       g.setAttribute('aCentre', new THREE.BufferAttribute(new Float32Array(this.centre), 3));
       g.setAttribute('aPhase', new THREE.BufferAttribute(new Float32Array(this.phase), 2));
     }
+    if (this.rim.length) {
+      g.setAttribute('aUv', new THREE.BufferAttribute(new Float32Array(this.uv), 2));
+      g.setAttribute('aRim', new THREE.BufferAttribute(new Uint8Array(this.rim), 4));
+      g.setAttribute('aTurf', new THREE.BufferAttribute(new Float32Array(this.turf), 4));
+    }
     g.setIndex(
       this.vertexCount > 65535
         ? new THREE.BufferAttribute(new Uint32Array(this.idx), 1)
@@ -70,6 +79,9 @@ class Builder {
     return g;
   }
 }
+
+/** Grass, moss and leaves: anything green enough to hang over the edge of what it grows on. */
+const isTurf = ([r, g, b]: [number, number, number]) => g > r * 1.12 && g > b * 1.3;
 
 export interface MeshedGrid {
   solid: THREE.BufferGeometry | null;
@@ -125,7 +137,24 @@ export function meshGrid(grid: VoxelGrid): MeshedGrid {
           }
 
           const base = out.vertexCount;
+          // Side faces store their uv with v pointing up, whichever way the face winds.
+          const swap = f.u[1] !== 0;
+          const open = (axis: [number, number, number], s: number) => (grid.opaque(i + axis[0] * s, k + axis[1] * s, j + axis[2] * s) ? 0 : 1);
+          const rim = swap
+            ? [open(f.v, -1), open(f.v, 1), open(f.u, -1), open(f.u, 1)]
+            : [open(f.u, -1), open(f.u, 1), open(f.v, -1), open(f.v, 1)];
+          let turf: [number, number, number, number] = [0, 0, 0, 0];
+          if (cls === CELL_SOLID && f.n[1] === 0 && grid.kind(i, k + 1, j) === CELL_SOLID) {
+            const over = linearRGB(grid.col[grid.idx(i, k + 1, j)]);
+            // Only where the turf's own side is exposed too, so nothing drips out of a buried seam.
+            if (isTurf(over) && !isTurf([r, g, b]) && !grid.opaque(ni, nk + 1, nj)) turf = [...over, 1];
+          }
           for (let c = 0; c < 4; c++) {
+            if (cls === CELL_SOLID) {
+              out.uv.push(swap ? CORNERS[c][1] : CORNERS[c][0], swap ? CORNERS[c][0] : CORNERS[c][1]);
+              out.rim.push(...rim);
+              out.turf.push(...turf);
+            }
             const a = CORNERS[c][0];
             const bb = CORNERS[c][1];
             const px = i + (f.n[0] > 0 ? 1 : 0) + a * f.u[0] + bb * f.v[0];

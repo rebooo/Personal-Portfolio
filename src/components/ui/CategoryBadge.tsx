@@ -1,13 +1,15 @@
-import type { Category } from '../../types/chunk';
 import { categoryStyle } from '../../data/categories';
+import { formatDate } from '../../data/loadChunks';
+import type { Category } from '../../types/chunk';
 
-export function CategoryBadge({ category }: { category: Category }) {
+/** What kind of letter this is: a sealing-wax square in the category's colour, its name, and the date if given. */
+export function CategoryBadge({ category, date }: { category: Category; date?: string }) {
   const s = categoryStyle(category);
   return (
-    <span
-      className={`inline-flex items-center rounded-sm border px-2 py-1 font-pixel text-[10px] uppercase leading-none tracking-wider ${s.badge}`}
-    >
+    <p className="kind">
+      <i style={{ background: s.wax }} aria-hidden="true" />
       {s.label}
-    </span>
+      {date && <time dateTime={date}>{formatDate(date)}</time>}
+    </p>
   );
 }

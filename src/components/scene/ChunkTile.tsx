@@ -8,11 +8,13 @@ import { ErrorBoundary } from '../ErrorBoundary';
 import { BiomeGeometry } from './BiomeGeometry';
 import { GlbChunk } from './GlbChunk';
 import { chunkLayout } from './layout';
-import { chunkOffsets, interaction, motionScale, sceneTime, smoothstep01 } from './motion';
+import { chunkOffsets, interaction, motionScale, sceneDt, sceneTime, smoothstep01 } from './motion';
 import { hashString, mulberry32 } from './voxel';
 
-const RISE_MS = 600;
-const STAGGER_MS = 110;
+/** Islands surface through the cloud sea one after another, home first. */
+const RISE_MS = 1900;
+const STAGGER_MS = 210;
+const RISE_FROM = 9;
 /** The clickable volume reaches this fraction of the way down the underside (the tapered tip is not clickable). */
 const HIT_DEPTH = 0.45;
 /** Floating-island bob: ~6 s period, ±0.12, loosely out of sync between neighbours. */
@@ -83,7 +85,7 @@ export function ChunkTile({ chunk, index }: Props) {
     [chunk.id],
   );
 
-  useFrame((state, dt) => {
+  useFrame((_, dt) => {
     const rise = riseRef.current;
     const lift = liftRef.current;
     if (!rise || !lift) return;
@@ -93,11 +95,12 @@ export function ChunkTile({ chunk, index }: Props) {
     if (reduced) {
       rise.visible = true;
     } else {
-      if (startTime.current === null) startTime.current = state.clock.elapsedTime;
-      const elapsed = (state.clock.elapsedTime - startTime.current) * 1000 - index * STAGGER_MS;
+      // Own clock, on clamped frames and only once the scene is really on screen, so a slow first frame skips nothing.
+      startTime.current = (startTime.current ?? 0) + (useWorldStore.getState().sceneReady ? sceneDt.current * 1000 : 0);
+      const elapsed = startTime.current - index * STAGGER_MS;
       rise.visible = elapsed >= 0;
       const p = Math.min(1, Math.max(0, elapsed / RISE_MS));
-      riseY = -0.5 * (1 - easeOutCubic(p));
+      riseY = -RISE_FROM * (1 - easeOutCubic(p));
       blend = smoothstep01((elapsed - RISE_MS) / (BOB_BLEND_S * 1000));
     }
 

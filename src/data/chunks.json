@@ -19,7 +19,7 @@
   },
   {
     "id": "workshop",
-    "grid": [1, 0],
+    "grid": [1, 1],
     "biome": "workshop",
     "prop": "anvil",
     "title": "The Workshop",
@@ -82,7 +82,7 @@
   },
   {
     "id": "summit",
-    "grid": [1, 1],
+    "grid": [1, 0],
     "biome": "mountain",
     "prop": "trophy",
     "title": "Summit: A New Milestone",

@@ -1,10 +1,9 @@
 import { chunks } from '../../data/loadChunks';
 import { resolveAsset } from '../../lib/links';
 import { useWorldStore, type ListView } from '../../state/useWorldStore';
-import { DayNightToggle } from './DayNightToggle';
 import { FileIcon } from './icons';
-
 import { Stamp } from './Stamp';
+import { SunDial } from './SunDial';
 import wordmark from './wordmark.svg';
 
 export function TopHud() {
@@ -40,24 +39,14 @@ export function TopHud() {
             <span className="signature"><img src={wordmark} alt="Jimmy He" /><span>Portfolio</span></span>
           </button>
         </h1>
-        <div className="light-switch"><DayNightToggle /></div>
         <nav aria-label="Sections" className="map-nav">
           <button type="button" onClick={goMap} aria-pressed={listView === null && !personalOpen}>
-            <Stamp name="compass" />
-            <span>Map</span>
+            <Stamp name="compass" /> <span>Map</span>
           </button>
-          <button
-            type="button"
-            onClick={() => goList('projects')}
-            aria-pressed={listView === 'projects'}
-          >
+          <button type="button" onClick={() => goList('projects')} aria-pressed={listView === 'projects'}>
             <Stamp name="workshop" /> Projects
           </button>
-          <button
-            type="button"
-            onClick={() => goList('timeline')}
-            aria-pressed={listView === 'timeline'}
-          >
+          <button type="button" onClick={() => goList('timeline')} aria-pressed={listView === 'timeline'}>
             <Stamp name="library" /> Timeline
           </button>
           {personal && (
@@ -68,17 +57,12 @@ export function TopHud() {
         </nav>
         <div className="resume">
           {resumeHref ? (
-            <a href={resumeHref} target="_blank" rel="noopener noreferrer">
-              <FileIcon className="h-4 w-4" />
-              Resume
-            </a>
+            <a href={resumeHref} target="_blank" rel="noopener noreferrer"><FileIcon className="h-4 w-4" />Resume</a>
           ) : (
-            <button type="button" onClick={fallbackResume}>
-              <FileIcon className="h-4 w-4" />
-              Resume
-            </button>
+            <button type="button" onClick={fallbackResume}><FileIcon className="h-4 w-4" />Resume</button>
           )}
         </div>
+        <SunDial />
       </div>
     </header>
   );

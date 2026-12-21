@@ -11,5 +11,11 @@ Read this at the start of every task. Before finishing, record every change in [
 - The owner's voxel character (`src/components/scene/features/Resident.tsx`) lives on the chunk with `"avatar": true` builds its own walk grid from the island voxels, and publishes its pose (`residentPose`) so `CameraRig` can follow it while that island is selected.
 - Sky Post (the former `experiment/astra-creative-direction` branch) is merged into `main` and live. Its 3.8-unit island gaps, stepped elevations and short idle orbit supersede the original framing notes in the README.
 - `MapPins.tsx` projects the buttons from `ControlsHint.tsx` after each tile publishes its offset. New chunks use their title and biome stamp by default. Keep the drawer breakpoints in `src/atlas.css` and `CameraRig.tsx` aligned.
-- `Sky.tsx` paints the distant horizon once and shades it on the shared motion clock. `PostBalloon.tsx` links to the first contact entry. `features/Skyworks.tsx` handles the mill and spillway.
+- **Above the Weather** (branch `experiment/astra-creative-direction`, local only, not merged) sits on top of Sky Post. The next bullets describe it.
+- One clock lights everything: `useWorldStore.time` (0 dawn → 1 night, opens at golden hour) drives `daylight.ts`, whose palette feeds `Lighting`, `Sky`, `CloudSea` and the mist. Change a colour or sun angle there, never per component. `nightFactor` still says how far the lamps are up. The UI follows through `data-hour` on `<html>`.
+- `CloudSea.tsx` is instanced geometry placed in its vertex shader at `SEA_LEVEL` (`skyLayers.ts`); `horizon` in `Sky.tsx` sets where it meets the painted sky. Falls end in it, the whale swells it through `seaGuest`.
+- Residents: `Runner.tsx` (post round over every bridge, planned from the data), `features/Keepers.tsx` (one per island), `features/Resident.tsx` (the owner). `features/walk.ts` holds the shared walk grid.
+- Boo, the ghost: each biome pushes one `{ kind: 'boo' }` feature (there is a fallback spot); `BooLayer.tsx` owns the buttons, lines, hints and log. Found ghosts are kept in `localStorage` under `reboo:found`.
+- UI materials in `src/atlas.css`: `board` (controls, hour-tinted, pixel-cut corners) and `letter` (anything to read, airmail paper with `Postage`).
+- `PostBalloon.tsx` links to the first contact entry. `features/Skyworks.tsx` handles the mill and spillway.
 - Pending owner input: real portfolio copy, links, and `public/resume.pdf`. See [README.md](README.md) for the chunk schema and biome authoring guide.

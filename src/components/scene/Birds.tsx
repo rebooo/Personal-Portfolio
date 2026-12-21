@@ -7,10 +7,10 @@ import { motionScale, sceneDt, sceneTime, smoothstep01 } from './motion';
 import { skyLayers } from './skyLayers';
 import { mulberry32, type DecorBox } from './voxel';
 
-const FLAP_HZ = 3;
-const FLAP_AMP = 0.78; // rad
+const FLAP_HZ = 1.7;
+const FLAP_AMP = 0.6; // rad
 const BIRD_DAY = new THREE.Color('#ffffff');
-const BIRD_NIGHT = new THREE.Color('#0a0e1a');
+const BIRD_NIGHT = new THREE.Color('#8f9cd6');
 
 /** A loop a bird follows: wide circle or figure-8 (lemniscate of Bernoulli). */
 interface Loop {
@@ -43,16 +43,20 @@ interface Bird {
 // Bird local frame: forward +z, up +y, wings along ±x. All dimensions in world units (before `scale`).
 const WING_HINGE: [number, number] = [0.1, 0.05];
 const BODY: DecorBox[] = [
-  { p: [0, 0, 0], s: [0.2, 0.17, 0.36], c: 0x2a2f38 },
-  { p: [0, 0.035, 0.22], s: [0.12, 0.12, 0.12], c: 0x2a2f38 },
-  { p: [0, 0.015, 0.31], s: [0.05, 0.04, 0.08], c: 0xd9a441 },
-  { p: [0, 0.01, -0.25], s: [0.12, 0.03, 0.16], c: 0x232830 },
+  { p: [0, 0, 0], s: [0.15, 0.14, 0.38], c: 0xfffaf0 },
+  { p: [0, 0.045, 0.23], s: [0.12, 0.12, 0.13], c: 0xfffaf0 },
+  { p: [0, 0.03, 0.33], s: [0.045, 0.04, 0.1], c: 0xffa53a },
+  { p: [0, 0.01, -0.25], s: [0.12, 0.03, 0.16], c: 0xe6e2ee },
 ];
-const WING_R: DecorBox = { p: [WING_HINGE[0] + 0.22, WING_HINGE[1], 0], s: [0.44, 0.035, 0.2], c: 0x343a46 };
-const WING_L: DecorBox = { p: [-(WING_HINGE[0] + 0.22), WING_HINGE[1], 0], s: [0.44, 0.035, 0.2], c: 0x343a46 };
+/** Gulls: long narrow wings in three swept panels, slate at the tips. */
+const wing = (s: 1 | -1): DecorBox[] => [
+  { p: [s * (WING_HINGE[0] + 0.14), WING_HINGE[1], 0.03], s: [0.3, 0.035, 0.18], c: 0xd5d8e8 },
+  { p: [s * (WING_HINGE[0] + 0.4), WING_HINGE[1] + 0.01, 0], s: [0.24, 0.03, 0.14], c: 0xc3c8de },
+  { p: [s * (WING_HINGE[0] + 0.6), WING_HINGE[1] + 0.01, -0.05], s: [0.18, 0.026, 0.09], c: 0x565d7c },
+];
 
 function buildGeometry(count: number): THREE.BufferGeometry {
-  const parts = [boxesGeometry(BODY)!, boxesGeometry([WING_R])!, boxesGeometry([WING_L])!];
+  const parts = [boxesGeometry(BODY)!, boxesGeometry(wing(1))!, boxesGeometry(wing(-1))!];
   const merged = new THREE.BufferGeometry();
   const attrs = ['position', 'normal', 'color'] as const;
   for (const a of attrs) {
@@ -140,8 +144,8 @@ const _b = { x: 0, z: 0 };
  * A small flock of 5 minimalist voxel birds (body, head + beak, two wings) in ONE instanced mesh. Wings flap about
  * the body's long axis at ~3 Hz with occasional glides; the flap angle is a per-instance attribute applied in the
  * vertex shader. They loop on wide circles / figure-8s over the archipelago (sized from the world bounds, flying
- * between the island tops and the high clouds), oriented along the path tangent and banking into turns. Dark slate by
- * day, near-black silhouettes at night. Reduced motion parks them in place with level wings.
+ * between the island tops and the high clouds), oriented along the path tangent and banking into turns. White gulls,
+ * dimmed by moonlight. Reduced motion parks them in place with level wings.
  */
 export function Birds() {
   const mesh = useRef<THREE.InstancedMesh>(null);
@@ -166,8 +170,8 @@ export function Birds() {
       off,
       scale: 0.95 + rng() * 0.3,
       flapPhase: rng() * Math.PI * 2,
-      period: 9 + rng() * 6,
-      glide: 2 + rng() * 2,
+      period: 7 + rng() * 5,
+      glide: 3.5 + rng() * 2,
       glideOff: rng() * 12,
       bobPhase: rng() * Math.PI * 2,
     });

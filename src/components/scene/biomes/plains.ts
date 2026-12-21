@@ -5,11 +5,12 @@ import { DIRT } from './underside';
 import { birch, bushyTree, oak, roundTree, tallTree } from './trees';
 import { WOOD_DARK, bush, fence, lanternPost, mushrooms, rock, spot } from './decor';
 
-const TOPS = [0x80b646, 0x99c951, 0x86be4e];
-const PATH = [0x8b8b8b, 0x7a6a55, 0x9a9a9a, 0x6e5f4b];
+const TOPS = [0x78b04a, 0x8cc04e, 0xa3cd55];
+const PATH = [0xc7a878, 0xbd9d6e, 0xd0b283, 0xc2a373];
 const BED = 0x7a6a4a;
 const WATER = 0x3d7fa6;
-const FLOWERS = [0xe04a4a, 0xffd23f, 0xf4f4f4, 0x9a6bd1];
+const FLOWERS = [0xf0605a, 0xffd23f, 0xfff6e4, 0xb58be8, 0xff9a5c];
+const BLADES = [0x5f9a3c, 0x74b045, 0x8cc04e];
 const PLANK = 0xefbd80;
 const LOG = 0x5e3f26;
 const ROOF = 0xdc4937;
@@ -127,6 +128,8 @@ function cottage(c: Ctx, r: Rect, doorSide: Side, door: [number, number]) {
   const [hx, hz] = columnToLocal(ci, cj);
   c.box([hx, (k0 + 7) * VOXEL + 0.03, hz], [0.62 * VOXEL * 2 - 0.2, 0.06, 0.62 * VOXEL * 2 - 0.2], 0x5d5f66);
   c.features.push({ kind: 'smoke', pos: [hx, (k0 + 7) * VOXEL + 0.08, hz], scale: 1.1 });
+  // Someone small thinks the chimney is a very good hiding place.
+  c.features.push({ kind: 'boo', pos: [hx, (k0 + 6) * VOXEL - 0.1, hz], peek: [0, 0.62, 0], yaw: 0.5 });
 }
 
 export const plains: BiomeSpec = {
@@ -151,37 +154,18 @@ export const plains: BiomeSpec = {
     const cot = c.claim(horiz ? 4 : 3, horiz ? 3 : 4, { name: 'cottage', margin: 2, apron: 1, h: COTTAGE_H, prefer: (ci, cj) => -(ci + cj) * 0.4 - Math.hypot(ci - c.shape.cx, cj - c.shape.cz) * 0.15 });
     s.cot = cot;
     const rc: [number, number] = cot ? [cot.i0 + (cot.w - 1) / 2, cot.j0 + (cot.d - 1) / 2] : [c.shape.cx - 2, c.shape.cz - 2];
-    // Campfire clearing: central, a few steps in front of the cottage.
-    const anc = c.claim(3, 3, {
-      name: 'campfire clearing',
-      margin: 2,
-      apron: 1,
-      h: 3,
-      prefer: (ci, cj) => -Math.abs(Math.hypot(ci - rc[0], cj - rc[1]) - 4.6) - Math.hypot(ci - c.shape.cx, cj - c.shape.cz) * 0.25,
-    });
-    if (anc) c.setAnchor(anc.i0 + 1, anc.j0 + 1);
-    else c.setAnchor(Math.round(c.shape.cx), Math.round(c.shape.cz));
-    const [ai, aj] = c.anchor;
-    if (cot) {
-      const dx = ai - rc[0];
-      const dz = aj - rc[1];
-      const side: Side = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : dz > 0 ? 'S' : 'N';
-      const cell: [number, number] =
-        side === 'E' ? [cot.i0 + cot.w - 1, cot.j0 + Math.floor(cot.d / 2)] : side === 'W' ? [cot.i0, cot.j0 + Math.floor(cot.d / 2)] : side === 'S' ? [cot.i0 + Math.floor(cot.w / 2), cot.j0 + cot.d - 1] : [cot.i0 + Math.floor(cot.w / 2), cot.j0];
-      const [nx, nz] = NORMAL[side];
-      s.door = { side, cell, out: [cell[0] + nx, cell[1] + nz] };
-    }
     // Sunken pond with a raised shore. The shore rings the pond, so it must stay off the clearing, the cottage and the
     // landing forecourts (`clear: 1`) or it would wall off a path; on crowded islands a smaller pond is used instead.
     let pond: Rect | null = null;
-    for (const [w, d] of [[3, 3], [3, 2], [2, 3], [2, 2]] as const) {
+    for (const [w, d] of [[3, 2], [2, 3], [3, 3], [2, 2]] as const) {
       pond = c.claim(w, d, {
         name: w === 2 && d === 2 ? 'pond' : undefined,
         margin: 3,
+        floor: 2,
         apron: 2,
         clear: 1,
         h: SHORE_H - 1,
-        prefer: (ci, cj) => Math.hypot(ci - rc[0], cj - rc[1]) * 0.3 + Math.hypot(ci - ai, cj - aj) * 0.3,
+        prefer: (ci, cj) => Math.hypot(ci - rc[0], cj - rc[1]) * 0.25 + (cj - ci) * 0.12,
       });
       if (pond) break;
     }
@@ -206,6 +190,26 @@ export const plains: BiomeSpec = {
         }
       }
     }
+    // Campfire clearing: central, a few steps in front of the cottage.
+    const anc = c.claim(3, 3, {
+      name: 'campfire clearing',
+      margin: 2,
+      apron: 1,
+      h: 3,
+      prefer: (ci, cj) => -Math.abs(Math.hypot(ci - rc[0], cj - rc[1]) - 4.6) - Math.hypot(ci - c.shape.cx, cj - c.shape.cz) * 0.25,
+    });
+    if (anc) c.setAnchor(anc.i0 + 1, anc.j0 + 1);
+    else c.setAnchor(Math.round(c.shape.cx), Math.round(c.shape.cz));
+    const [ai, aj] = c.anchor;
+    if (cot) {
+      const dx = ai - rc[0];
+      const dz = aj - rc[1];
+      const side: Side = Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? 'E' : 'W') : dz > 0 ? 'S' : 'N';
+      const cell: [number, number] =
+        side === 'E' ? [cot.i0 + cot.w - 1, cot.j0 + Math.floor(cot.d / 2)] : side === 'W' ? [cot.i0, cot.j0 + Math.floor(cot.d / 2)] : side === 'S' ? [cot.i0 + Math.floor(cot.w / 2), cot.j0 + cot.d - 1] : [cot.i0 + Math.floor(cot.w / 2), cot.j0];
+      const [nx, nz] = NORMAL[side];
+      s.door = { side, cell, out: [cell[0] + nx, cell[1] + nz] };
+    }
     // The path leaves from the raised cottage floor (at most one step down), so the door never sits on a ledge.
     return s.door ? [[s.door.out, [ai, aj], COTTAGE_H]] : undefined;
   },
@@ -214,8 +218,8 @@ export const plains: BiomeSpec = {
     const spots = c.scatter(2, 5, 3, undefined, (i, j) => Math.hypot(i - c.shape.cx, j - c.shape.cz) * 0.4);
     spots.forEach(([i, j], n) => c.hill(i, j, 1.9 + c.rng() * 0.8, n === 0 ? 2 : 1, TOPS));
   },
-  top: (c, i, j) => (isPond(c, i, j) ? BED : c.pick(TOPS)),
-  body: (c) => c.pick(DIRT),
+  top: (c, i, j) => (isPond(c, i, j) ? BED : c.drift(TOPS, i, j)),
+  body: (_c, _i, _j, k) => DIRT[k % 2],
   decorate: (c) => {
     const s = st(c);
     // Pond water fills the hollow up to just below the shore.
@@ -324,9 +328,27 @@ export const plains: BiomeSpec = {
         const j = Math.round(sj + (c.rng() - 0.5) * 3.4);
         if (c.blocked(i, j) || c.rim(i, j) < 1) continue;
         const [x, z] = columnToLocal(i, j);
-        const sz = 0.15 + c.rng() * 0.05;
-        c.box([x + (c.rng() - 0.5) * 0.36, c.H[i][j] * VOXEL + sz / 2, z + (c.rng() - 0.5) * 0.36], sz, c.pick(FLOWERS), c.rng() * 1.5);
+        c.sprig([x + (c.rng() - 0.5) * 0.36, c.H[i][j] * VOXEL, z + (c.rng() - 0.5) * 0.36], 0.12 + c.rng() * 0.14, BLADES[0], FLOWERS[(si + n) % 3 ? si % FLOWERS.length : Math.floor(c.rng() * FLOWERS.length)]);
       }
+    }
+    // Loose grass over everything the paths leave alone, thicker towards the rim.
+    for (let i = 0; i < c.H.length; i++) {
+      for (let j = 0; j < c.H.length; j++) {
+        if (!c.inside(i, j) || c.pathSet.has(cellKey(i, j)) || c.solid.has(cellKey(i, j)) || c.grid.top(i, j) !== c.H[i][j]) continue;
+        const n = Math.floor(c.rng() * (c.rim(i, j) < 2.5 ? 3.4 : 2.2));
+        const [x, y, z] = c.surf(i, j);
+        for (let q = 0; q < n; q++) c.sprig([x + (c.rng() - 0.5) * 0.44, y, z + (c.rng() - 0.5) * 0.44], 0.1 + c.rng() * 0.13, c.pick(BLADES));
+      }
+    }
+    // A ginger cat has claimed the warm side of the fire; ducks have claimed the pond.
+    const [ai, aj] = c.anchor.map(Math.round);
+    const warm = ([[2, 0], [2, 1], [0, -2], [1, 2], [-2, 0], [-1, 2], [-2, -1]] as const).find(
+      ([di, dj]) => c.rim(ai + di, aj + dj) > 1.5 && c.H[ai + di][aj + dj] === c.H[ai][aj] && c.grid.top(ai + di, aj + dj) === c.H[ai][aj],
+    );
+    if (warm) c.features.push({ kind: 'keeper', who: 'cat', pos: [lx + warm[0] * 0.44, ay, lz + warm[1] * 0.44], yaw: Math.atan2(-warm[0], -warm[1]) + 0.7 });
+    if (s.pond) {
+      const [px, pz] = columnToLocal(s.pond.i0 + (s.pond.w - 1) / 2, s.pond.j0 + (s.pond.d - 1) / 2);
+      c.features.push({ kind: 'keeper', who: 'ducks', pos: [px, (SHORE_H - 1 + 0.84) * VOXEL, pz], yaw: 0, range: Math.min(s.pond.w, s.pond.d) * VOXEL * 0.5 - 0.3 });
     }
     c.features.push({ kind: 'critters', butterflies, fireflies: crowns });
   },

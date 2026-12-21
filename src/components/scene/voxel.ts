@@ -53,8 +53,16 @@ export type Feature =
   | { kind: 'lavaFall'; pos: Vec3; yaw: number }
   /** Rising pixel smoke puffs. `pos` = emitter (chunk-local). */
   | { kind: 'smoke'; pos: Vec3; scale?: number }
-  /** Beacon light beam starting at `pos`. */
-  | { kind: 'beam'; pos: Vec3 }
+  /** Turning lighthouse lamp; `pos` = centre of the lantern room. */
+  | { kind: 'lamp'; pos: Vec3 }
+  /** A resident animal or neighbour with a small routine of its own; `pos` = feet, `yaw` = facing. */
+  | { kind: 'keeper'; who: KeeperKind; pos: Vec3; yaw: number; range?: number }
+  /** The running game on the arcade screen; `pos` = centre of the glass. */
+  | { kind: 'screen'; pos: Vec3 }
+  /** Boo's hiding place on this island: tucked away at `pos`, peeking out by `peek`. */
+  | { kind: 'boo'; pos: Vec3; peek: Vec3; yaw: number; bath?: boolean }
+  /** A long pennant that streams in the wind from the top of its pole. */
+  | { kind: 'pennant'; pos: Vec3 }
   /** Open book floating above a lectern; `pos` = hover rest position. */
   | { kind: 'floatingBook'; pos: Vec3 }
   /** Flickering emissive furnace mouth + warm point light; `pos` = centre of the opening, `rotY` = facing yaw. */
@@ -77,6 +85,7 @@ export type Feature =
   | { kind: 'embers'; sources: Vec3[] };
 
 export type FeatureKind = Feature['kind'];
+export type KeeperKind = 'smith' | 'owl' | 'pelican' | 'goat' | 'cat' | 'ducks' | 'player';
 
 /** Where one landing pad sits on a chunk (chunk-local deck-end point + outward direction). */
 export interface LandingInfo {
@@ -94,6 +103,9 @@ export interface ChunkData {
   glowDecor: DecorBox[];
   features: Feature[];
   vines: VineStrand[];
+  /** Grass and flowers that lean with the wind: boxes plus how far each vertex row may sway. */
+  flora: DecorBox[];
+  floraSway: [number, number][];
   /** Surface spot (chunk-local) where the `prop` from chunks.json sits. */
   anchor: Vec3;
   /** Highest point of anything rendered (chunk-local y). */
@@ -116,6 +128,8 @@ export interface ChunkData {
   landings: LandingInfo[];
   /** Final terrain height (voxels) per column (i + j * COLUMNS). */
   heights: Uint8Array;
+  /** Winding paths as column lists, landing → clearing (same order as `landings`; extra routes follow). */
+  paths: [number, number][][];
 }
 
 /** Multiply an 0xRRGGBB colour by a brightness factor. */

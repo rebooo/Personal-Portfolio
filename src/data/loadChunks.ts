@@ -27,7 +27,7 @@ export const JITTER_XZ = 0.35;
 const BIOMES: readonly Biome[] = ['plains', 'workshop', 'library', 'beacon', 'mountain', 'arcade'];
 
 /** Default island elevation (world units) per biome; `Chunk.elevation` overrides it. */
-const BIOME_ELEVATION: Record<Biome, number> = { beacon: 1.7, plains: 1, library: -0.45, workshop: 0.35, mountain: -0.35, arcade: -1.05 };
+const BIOME_ELEVATION: Record<Biome, number> = { beacon: 1.9, plains: 0.95, library: -0.5, workshop: -0.35, mountain: 1.5, arcade: -1.25 };
 
 export const chunks: Chunk[] = raw as unknown as Chunk[];
 

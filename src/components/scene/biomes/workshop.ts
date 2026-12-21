@@ -2,13 +2,13 @@ import { VOXEL } from '../../../data/loadChunks';
 import { columnToLocal, type Vec3 } from '../voxel';
 import type { BiomeSpec, Ctx, Rect } from './ctx';
 import { DIRT } from './underside';
-import { IRON, WOOD, WOOD_DARK, barrel, crate, rock, spot, stack } from './decor';
+import { IRON, WOOD, WOOD_DARK, barrel, crate, hidesView, rock, spot, stack } from './decor';
 
 const SAND_TOP = [0xc49a6c, 0xd8b48a, 0xe0c096];
 const SANDSTONE = [0xb98a5c, 0xa8784e, 0xc49a6c];
 const FURNACE_STONE = [0x7a7d85, 0x6e717a, 0x868992];
 const BRICK = [0xb64730, 0x903b30];
-const CACTUS = [0x4f8f3a, 0x3f7a2a];
+const CACTUS = [0x5d9c4e, 0x4c8a44];
 const PATH = [0xb9a37a, 0xa89268, 0x9a8a68, 0xc2ad84];
 const PLANK = 0x358e94;
 
@@ -97,6 +97,7 @@ function track(c: Ctx, r: Rect, alongI: boolean) {
   c.box([bx, y + 0.14, bz], alongI ? [0.1, 0.22, 0.5] : [0.5, 0.22, 0.1], WOOD);
   const [kx, kz] = e(end - 0.45);
   const yaw = alongI ? 0 : Math.PI / 2;
+  c.features.push({ kind: 'boo', pos: [kx, y - 0.05, kz], peek: [0, 0.46, 0], yaw: 0.4 });
   c.box([kx, y + 0.26, kz], [0.62, 0.3, 0.42], 0x5a5d66, yaw);
   c.box([kx, y + 0.42, kz], [0.66, 0.05, 0.46], 0x3a3d44, yaw);
   c.box([kx, y + 0.17, kz], [0.64, 0.05, 0.44], 0x44474f, yaw);
@@ -183,6 +184,11 @@ export const workshop: BiomeSpec = {
     if (s.track) track(c, s.track.rect, s.track.alongI);
     const [ai, aj] = c.anchor;
     workbench(c, [ai + 3, aj + 2]);
+    {
+      const [ax, az] = columnToLocal(ai, aj);
+      const ay = c.H[ai][aj] * VOXEL;
+      c.features.push({ kind: 'keeper', who: 'smith', pos: [ax - 0.56, ay, az + 0.1], yaw: Math.PI / 2 - 0.15 });
+    }
 
     // Barrels (a little pyramid + a vertical stack) and crates of different heights, near the shelter.
     const near = (i: number, j: number) => -Math.hypot(i - ai, j - aj);
@@ -203,7 +209,7 @@ export const workshop: BiomeSpec = {
     })(), 0.3);
 
     // Cacti and rocks on the outer sand.
-    for (const [i, j] of c.scatter(3, 3, 1, (a, b) => c.rim(a, b) >= 1, (a, b) => -(c.rim(a, b))).slice(0, 3)) {
+    for (const [i, j] of c.scatter(3, 3, 1, (a, b) => !hidesView(a, b, ai, aj, 10, 4.5), (a, b) => -(c.rim(a, b))).slice(0, 3)) {
       const h = c.H[i][j];
       const tall = 2 + (c.rng() < 0.5 ? 1 : 0);
       for (let n = 0; n < tall; n++) c.put(i, h + n, j, c.j(c.pick(CACTUS), 0.05));

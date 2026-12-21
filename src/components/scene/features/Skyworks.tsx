@@ -5,6 +5,7 @@ import { nightFactor } from '../../../state/useWorldStore';
 import { boxesGeometry, cubeCloudGeometry } from '../mesher';
 import { sceneTime } from '../motion';
 import type { DecorBox, Vec3 } from '../voxel';
+import { Mist } from './Weatherwork';
 
 function sails() {
   const boxes: DecorBox[] = [
@@ -55,7 +56,8 @@ function spillwayGeometry() {
   return geo;
 }
 
-export function Spillway({ pos }: { pos: Vec3 }) {
+/** `fall` = drop from the lip to the cloud sea; every strand lands. */
+export function Spillway({ pos, fall }: { pos: Vec3; fall: number }) {
   const shader = useRef<THREE.ShaderMaterial>(null);
   const geo = useMemo(spillwayGeometry, []);
   useEffect(() => () => geo.dispose(), [geo]);
@@ -64,16 +66,18 @@ export function Spillway({ pos }: { pos: Vec3 }) {
     shader.current.uniforms.time.value = sceneTime.current;
     shader.current.uniforms.night.value = nightFactor.current;
   });
-  return <mesh position={pos} geometry={geo} raycast={() => null}>
-    <shaderMaterial ref={shader} uniforms={{ time: { value: 0 }, night: { value: 0 } }}
+  const uniforms = useMemo(() => ({ time: { value: 0 }, night: { value: 0 }, fall: { value: fall } }), [fall]);
+  return <><Mist x={pos[0]} y={pos[1] - fall + 0.35} z={pos[2]} size={1.25} />
+  <mesh position={pos} geometry={geo} frustumCulled={false} raycast={() => null}>
+    <shaderMaterial ref={shader} uniforms={uniforms}
       vertexShader={`
-        uniform float time;
+        uniform float time, fall;
         attribute vec4 aRnd;
         varying float depth, seed, shade, drop;
         void main() {
           seed = fract(aRnd.w);
           drop = step(1., aRnd.w);
-          float lengthY = aRnd.z + .11 * sin(time * 3.2 + seed * 6.28);
+          float lengthY = fall - (5.8 - aRnd.z) * .22 + .11 * sin(time * 3.2 + seed * 6.28);
           vec3 p = position * vec3(.105, lengthY, .1);
           p.y -= lengthY * .5;
           if (drop > .5) {
@@ -97,5 +101,5 @@ export function Spillway({ pos }: { pos: Vec3 }) {
           if (glint < .075 || depth < .08 + seed * .2 || drop > .5) water = vec3(.83,1.,1.);
           gl_FragColor = vec4(water * mix(vec3(1.),vec3(.44,.76,.95),night),1.);
         }`} />
-  </mesh>;
+  </mesh></>;
 }

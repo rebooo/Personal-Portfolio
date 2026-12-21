@@ -40,6 +40,8 @@ const cache = new Map<string, ChunkData>();
 
 function featureTop(f: Feature): number {
   switch (f.kind) {
+    case 'lamp':
+      return f.pos[1] + 1;
     case 'mill':
       return f.pos[1] + 1.62;
     case 'smoke':
@@ -149,7 +151,7 @@ export function generateChunk(chunk: Chunk): ChunkData {
       const h = H[i][j];
       for (let k = 0; k < h; k++) {
         const col = k === h - 1 ? (c.topOverride.get(cellKey(i, j)) ?? spec.top(c, i, j, h)) : spec.body(c, i, j, k, h);
-        grid.set(i, k, j, c.j(col, 0.04));
+        grid.set(i, k, j, c.j(col, 0.022));
       }
     }
   }
@@ -165,6 +167,11 @@ export function generateChunk(chunk: Chunk): ChunkData {
   if (chunk.prop) {
     decor.push(...propBoxes(chunk.prop, anchor));
     c.features.push(...propFeatures(chunk.prop, anchor));
+  }
+
+  // Every island has room for a ghost; if the biome did not offer a hiding place, the prop will do.
+  if (!c.features.some((f) => f.kind === 'boo')) {
+    c.features.push({ kind: 'boo', pos: [anchor[0] - 0.5, anchor[1], anchor[2] - 0.6], peek: [0, 0.7, 0], yaw: 0.4 });
   }
 
   // 8. ore, magma pockets, hanging vines / roots
@@ -221,6 +228,8 @@ export function generateChunk(chunk: Chunk): ChunkData {
     glowDecor: c.glowDecor,
     features: c.features,
     vines,
+    flora: c.flora,
+    floraSway: c.floraSway,
     anchor,
     topY: top,
     bottomY: bottom,
@@ -231,6 +240,7 @@ export function generateChunk(chunk: Chunk): ChunkData {
     bounds,
     hull: convexHull(corners),
     landings: landings.map((l) => ({ link: l.link, ...landingLocal(l.side, l.a) })),
+    paths: c.paths,
     heights: Uint8Array.from({ length: N * N }, (_, n) => H[n % N][Math.floor(n / N)]),
   };
   cache.set(cacheKey, data);

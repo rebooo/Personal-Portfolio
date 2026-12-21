@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { Canvas } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { chunks } from '../../data/loadChunks';
 import { useWorldStore } from '../../state/useWorldStore';
@@ -7,15 +7,18 @@ import { CameraRig } from './CameraRig';
 import { ChunkTile } from './ChunkTile';
 import { Birds } from './Birds';
 import { Bridges } from './Bridges';
-import { Clouds } from './Clouds';
+import { CloudSea } from './CloudSea';
 import { AmbientMotes } from './AmbientMotes';
 import { Debris } from './Debris';
 import { DevProbe } from './DevProbe';
+import { Petals, SkyLanterns } from './Drift';
 import { MapPins } from './MapPins';
 import { Lighting } from './Lighting';
 import { useMotionDriver } from './motion';
 import { PostBalloon } from './PostBalloon';
+import { Runner } from './Runner';
 import { Sky } from './Sky';
+import { Whale } from './Whale';
 
 /** Mounted inside the Canvas: drives the shared idle-motion clocks. */
 function MotionDriver() {
@@ -23,9 +26,24 @@ function MotionDriver() {
   return null;
 }
 
+/** Lifts the curtain once the renderer is past its shader compiling: a few smooth frames, or enough of any kind. */
+function Curtain() {
+  const count = useRef({ smooth: 0, all: 0 });
+  useFrame((_, dt) => {
+    const c = count.current;
+    if (c.all > 40) return;
+    c.all++;
+    c.smooth = dt < 0.05 ? c.smooth + 1 : 0;
+    if (c.smooth >= 4 || c.all === 40) {
+      c.all = 99;
+      useWorldStore.getState().setSceneReady(true);
+    }
+  });
+  return null;
+}
+
 export default function WorldCanvas() {
   const select = useWorldStore((s) => s.select);
-  const setSceneReady = useWorldStore((s) => s.setSceneReady);
 
   // Load-in order: closest to the origin first.
   const order = useMemo(() => {
@@ -43,12 +61,12 @@ export default function WorldCanvas() {
       dpr={[1, 1.75]}
       // stencil: the owner's see-through outline (features/Resident.tsx) masks itself out of his body.
       gl={{ antialias: true, stencil: true, toneMapping: THREE.LinearToneMapping }}
-      onCreated={() => requestAnimationFrame(() => setSceneReady(true))}
       onPointerMissed={() => select(null)}
       aria-label="Interactive 3D map of portfolio islands"
     >
       {import.meta.env.DEV && <DevProbe />}
       <MotionDriver />
+      <Curtain />
       <Lighting />
       <Sky />
       <CameraRig />
@@ -57,8 +75,12 @@ export default function WorldCanvas() {
       ))}
       <MapPins />
       <Bridges />
-      <Clouds />
+      <CloudSea />
       <PostBalloon />
+      <Runner />
+      <Whale />
+      <Petals />
+      <SkyLanterns />
       <Birds />
       <AmbientMotes />
       <Debris />

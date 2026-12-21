@@ -23,6 +23,8 @@ export interface Rect {
 export interface ClaimOpts {
   /** Min distance (columns) of every cell from the island rim; relaxed step by step when nothing fits. */
   margin?: number;
+  /** …but never below this (default 0). */
+  floor?: number;
   /** Score of a rectangle by its centre column: higher is better (random tie-breaking is added). */
   prefer?: (ci: number, cj: number) => number;
   /** Extra reserved ring (columns) around the rectangle. */
@@ -53,6 +55,8 @@ export interface Ctx {
   decor: DecorBox[];
   glowDecor: DecorBox[];
   sprites: GlowSprite[];
+  flora: DecorBox[];
+  floraSway: [number, number][];
   features: Feature[];
   /** Rising-ember spawn points (tops of surface lava, chunk-local). */
   lavaSurface: Vec3[];
@@ -79,6 +83,8 @@ export interface Ctx {
   /** Jittered colour. */
   j: (color: number, amt?: number) => number;
   pick: <T>(arr: readonly T[]) => T;
+  /** Like `pick`, but neighbours agree: soft patches of each tone instead of a checkerboard. */
+  drift: <T>(arr: readonly T[], i: number, j: number) => T;
   inside: (i: number, j: number) => boolean;
   /** Distance of an island column to the rim (1 = boundary column, 0 outside). */
   rim: (i: number, j: number) => number;
@@ -92,6 +98,8 @@ export interface Ctx {
   lit: (p: Vec3, s: Vec3 | number, c: number, rotY?: number, rotX?: number, rotZ?: number) => void;
   /** Soft additive glow sprite. */
   glow: (p: Vec3, color: number, size: number, mode?: 0 | 1 | 2, day?: number) => void;
+  /** A tuft of grass, or a flower with a head of colour `bloom`, rooted at `p`; it leans with the wind. */
+  sprig: (p: Vec3, h: number, green: number, bloom?: number) => void;
   reserve: (i: number, j: number) => void;
   reserveRect: (i0: number, i1: number, j0: number, j1: number) => void;
   /** Set the heights of a rectangle of columns (island columns only). */
@@ -217,6 +225,8 @@ export function createCtx(p: BaseParts): Ctx {
     decor,
     glowDecor,
     sprites,
+    flora: [],
+    floraSway: [],
     features: [],
     lavaSurface: [],
     lavaTips: [],
@@ -236,6 +246,10 @@ export function createCtx(p: BaseParts): Ctx {
       return (ch(16) << 16) | (ch(8) << 8) | ch(0);
     },
     pick: (arr) => arr[Math.floor(rng() * arr.length)],
+    drift: (arr, i, j) => {
+      const v = p.noise(i * 0.85 + 1.5, j * 0.85 + 0.5) * 0.8 + p.noise(j * 0.5 + 3, i * 0.5 + 2) * 0.35 - 0.08;
+      return arr[Math.min(arr.length - 1, Math.max(0, Math.floor(v * arr.length)))];
+    },
     inside,
     rim,
     blocked: (i, j) => {
@@ -257,6 +271,22 @@ export function createCtx(p: BaseParts): Ctx {
     glow: (pos, color, size, mode = 0, day = 0.22) => {
       sprites.push({ p: pos, color, size, mode, day, phase: rng() * 6.283 });
     },
+    sprig: ([x, y, z], h, green, bloom) => {
+      const phase = x * 1.1 + z * 0.7;
+      const add = (b: DecorBox, reach: number) => {
+        c.flora.push(b);
+        c.floraSway.push([reach, phase]);
+      };
+      if (bloom === undefined) {
+        for (const [dx, dz, k] of [[0, 0, 1], [0.07, 0.03, 0.72], [-0.06, 0.05, 0.6]]) {
+          add({ p: [x + dx, y + (h * k) / 2, z + dz], s: [0.05, h * k, 0.05], c: green }, h * k * 0.4);
+        }
+        return;
+      }
+      add({ p: [x, y + h / 2, z], s: [0.04, h, 0.04], c: green }, h * 0.4);
+      add({ p: [x, y + h + 0.03, z], s: [0.14, 0.09, 0.14], c: bloom }, h * 0.8);
+      add({ p: [x, y + h + 0.085, z], s: [0.06, 0.03, 0.06], c: 0xffe9a0 }, h * 0.8);
+    },
     reserve: (i, j) => reserved.add(cellKey(i, j)),
     reserveRect: (i0, i1, j0, j1) => {
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) reserved.add(cellKey(i, j));
@@ -272,7 +302,7 @@ export function createCtx(p: BaseParts): Ctx {
 
     claim: (w, d, o = {}) => {
       const want = o.margin ?? 2;
-      for (let margin = want; margin >= 0; margin--) {
+      for (let margin = want; margin >= (o.floor ?? 0); margin--) {
         let best: Rect | null = null;
         let bestScore = -Infinity;
         for (let j0 = 0; j0 + d <= N; j0++) {

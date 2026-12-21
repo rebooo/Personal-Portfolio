@@ -9,7 +9,75 @@ import { motionScale, sceneTime } from './motion';
  * Geometry comes pre-baked from the mesher with per-vertex colours.
  */
 
-const solidMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+const decorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+
+/**
+ * Terrain and structures, painted at 8 × 8 pixels per voxel: a fine grain, a one-pixel highlight along every open edge
+ * (so forms read as carved, not as a pile of tinted cubes), worn courses in stone, and turf that hangs over the soil
+ * in uneven tufts. Everything finer than a screen pixel fades out, so distant islands stay clean.
+ */
+const solidMaterial = (() => {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        attribute vec2 aUv;
+        attribute vec4 aRim;
+        attribute vec4 aTurf;
+        varying vec2 vFace;
+        varying vec4 vRim, vTurf;
+        varying vec3 vCell;
+        varying float vUp;`,
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vFace = aUv;
+        vRim = aRim;
+        vTurf = aTurf;
+        vCell = position * 2.0 - normal * 0.5;
+        vUp = normal.y;`,
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec2 vFace;
+        varying vec4 vRim, vTurf;
+        varying vec3 vCell;
+        varying float vUp;
+        float grain(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }`,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec2 px = min(floor(vFace * 8.0), 7.0);
+          vec3 cell = floor(vCell + 0.001);
+          vec2 foot = fwidth(vFace * 8.0);
+          float fine = 1.0 - smoothstep(0.35, 1.0, max(foot.x, foot.y));
+          float n = grain(cell + vec3(px, vUp * 3.0) * 0.137);
+          float green = step(diffuseColor.r * 1.12, diffuseColor.g) * step(diffuseColor.b * 1.3, diffuseColor.g);
+          if (vTurf.a > 0.5) {
+            float hang = 1.0 + floor(grain(vec3(cell.x + cell.z * 3.1, cell.y, px.x)) * 3.6);
+            if (px.y >= 8.0 - hang) { diffuseColor.rgb = vTurf.rgb * 0.9; green = 1.0; }
+            else if (px.y >= 7.0 - hang) diffuseColor.rgb *= 0.72;
+          }
+          diffuseColor.rgb *= 1.0 + (n - 0.5) * 0.13 * fine;
+          // Blades catch the light; stone and soil show worn courses.
+          diffuseColor.rgb *= 1.0 + green * step(0.92, n) * 0.22 * fine;
+          if (abs(vUp) < 0.5) diffuseColor.rgb *= 1.0 - (1.0 - green) * step(px.y, 0.5) * 0.14 * fine;
+          // Open edges.
+          vec4 near = vec4(step(vFace.x * 8.0, 1.0), step(7.0, vFace.x * 8.0), step(vFace.y * 8.0, 1.0), step(7.0, vFace.y * 8.0)) * step(0.5, vRim);
+          float edge = max(max(near.x, near.y), max(near.w, near.z * step(0.5, vUp)));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.22 + 0.012, edge * (vUp > 0.5 ? 0.85 : 0.55) * mix(0.5, 1.0, fine));
+        }`,
+      );
+  };
+  return m;
+})();
 
 /** Pulse angular speed (rad/s): ~5.7 s period. */
 const PULSE_SPEED = 1.1;
@@ -128,7 +196,7 @@ export function SolidMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
 /** Small lit boxes of a chunk (props, flowers, fences …), merged: ONE draw call. */
 export function DecorMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
   return (
-    <mesh geometry={geometry} material={solidMaterial} castShadow receiveShadow frustumCulled={false} raycast={() => null} />
+    <mesh geometry={geometry} material={decorMaterial} castShadow receiveShadow frustumCulled={false} raycast={() => null} />
   );
 }
 

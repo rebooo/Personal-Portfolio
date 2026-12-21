@@ -1,0 +1,270 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { daylight } from './daylight';
+import { allLayouts } from './layout';
+import { sceneTime } from './motion';
+import { skyLayers } from './skyLayers';
+import { horizon } from './Sky';
+import { mulberry32 } from './voxel';
+
+/** Edge of one cloud block (world units): bigger than an island voxel, so the sea reads as softer stuff than land. */
+const CELL = 0.8;
+/** The baked billows repeat every this many world units, on this many texels. */
+const PATCH = 112;
+const TEXELS = 256;
+/** World height of a full-scale texel. */
+const CREST = 4.2;
+/** Places where the sea piles up around an island's root. */
+const MOUNDS = 14;
+
+/** Tileable field of overlapping domes, big ones carrying little ones: cumulus seen from above. */
+function billows() {
+  const rng = mulberry32(90210);
+  const h = new Float32Array(TEXELS * TEXELS);
+  const unit = PATCH / TEXELS;
+  const dome = (cx: number, cz: number, r: number, base: number, squash: number) => {
+    const n = Math.ceil(r / unit);
+    const ci = Math.round(cx / unit);
+    const cj = Math.round(cz / unit);
+    for (let j = -n; j <= n; j++) {
+      for (let i = -n; i <= n; i++) {
+        const d = 1 - ((i * i + j * j) * unit * unit) / (r * r);
+        if (d <= 0) continue;
+        const at = ((((cj + j) % TEXELS) + TEXELS) % TEXELS) * TEXELS + ((((ci + i) % TEXELS) + TEXELS) % TEXELS);
+        h[at] = Math.max(h[at], base + Math.sqrt(d) * r * squash);
+      }
+    }
+  };
+  for (let n = 0; n < 150; n++) {
+    const x = rng() * PATCH;
+    const z = rng() * PATCH;
+    const r = 3.4 + rng() ** 2 * 6;
+    dome(x, z, r, -0.35, 0.34);
+    // Smaller puffs budding from the shoulders.
+    for (let k = 0; k < 6; k++) {
+      const a = rng() * Math.PI * 2;
+      const at = r * (0.25 + rng() * 0.6);
+      dome(x + Math.cos(a) * at, z + Math.sin(a) * at, r * (0.24 + rng() * 0.2), Math.sqrt(1 - (at / r) ** 2) * r * 0.3 - 0.2, 0.55);
+    }
+  }
+  const data = Uint8Array.from(h, (v) => Math.min(255, Math.max(0, (v / CREST) * 255)));
+  const map = new THREE.DataTexture(data, TEXELS, TEXELS, THREE.RedFormat, THREE.UnsignedByteType);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.minFilter = map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+/** The three faces of a unit block a camera above can see (+x, top, +z); the shader mirrors them to face the viewer. */
+function block() {
+  const g = new THREE.BoxGeometry(1, 1, 1);
+  g.translate(0, -0.5, 0);
+  const all = Array.from(g.getIndex()!.array);
+  g.setIndex([...all.slice(0, 6), ...all.slice(12, 18), ...all.slice(24, 30)]);
+  g.deleteAttribute('uv');
+  return g;
+}
+
+/** A swell that travels: world xz, radius, height. The whale writes it. */
+export const seaGuest = new THREE.Vector4(0, 0, 1, 0);
+
+/** World xz, radius and swell of every island root (the last slot is the travelling guest). */
+function mounds(sea: number) {
+  const out: THREE.Vector4[] = [];
+  for (const l of allLayouts()) {
+    const t = l.data.tips[0];
+    if (!t || out.length >= MOUNDS - 1) continue;
+    const swell = THREE.MathUtils.clamp(0.9 - (l.bottomY - sea) * 0.2, 0.3, 1.1);
+    out.push(new THREE.Vector4(l.origin[0] + t[0], l.origin[2] + t[2], 3.4, swell));
+  }
+  while (out.length < MOUNDS - 1) out.push(new THREE.Vector4(0, 0, 1, 0));
+  out.push(seaGuest);
+  return out;
+}
+
+const F = (n: number) => n.toFixed(3);
+
+/**
+ * The sea of clouds the archipelago is moored in: one instanced field of blocks whose heights roll across a wrapping
+ * noise map. It is real geometry, so it takes the islands' long shadows, hides their roots and gives every view a
+ * middle distance. The field follows the camera in whole blocks and breaks into drifting floes as it nears the painted
+ * horizon. Colour comes from the shared daylight inks: lit where the key light lands, shaded where it does not.
+ */
+export function CloudSea() {
+  const mesh = useRef<THREE.InstancedMesh>(null);
+  const size = useThree((s) => s.size);
+  const level = skyLayers().sea;
+  // Enough blocks to cover the widest allowed view, whatever way it is turned.
+  const span = useMemo(() => {
+    const wide = Math.max(size.width / Math.max(1, size.height), 1);
+    return Math.min(156, Math.round(92 + 30 * wide));
+  }, [size.width, size.height]);
+  const geometry = useMemo(block, []);
+  const uniforms = useMemo(
+    () => ({
+      uHeights: { value: billows() },
+      uTime: { value: 0 },
+      uHorizon: horizon,
+      uOrigin: { value: new THREE.Vector2() },
+      uSpan: { value: 100 },
+      uLit: { value: daylight.lit },
+      uShade: { value: daylight.shade },
+      uDeep: { value: daylight.deep },
+      uGlow: { value: daylight.glow },
+      uFar: { value: daylight.low },
+      uKey: { value: 1 },
+      uTop: { value: 1 },
+      uSun: { value: daylight.dir },
+      uMounds: { value: mounds(level) },
+    }),
+    [level],
+  );
+  uniforms.uSpan.value = span;
+
+  const material = useMemo(() => {
+    const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+    m.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, uniforms);
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          /* glsl */ `#include <common>
+          uniform sampler2D uHeights;
+          uniform float uTime, uSpan, uHorizon;
+          uniform vec2 uOrigin;
+          uniform vec3 uSun;
+          uniform vec4 uMounds[${MOUNDS}];
+          varying float vRise, vHollow, vFar, vShut, vTop;
+          // Two drifting layers of billows; whichever stands taller is the surface. The mounds under it are smooth and
+          // wide, so one evaluation per block (heap) is shared by its neighbours.
+          float heap(vec2 c) {
+            c *= ${F(CELL)};
+            float h = 0.;
+            for (int i = 0; i < ${MOUNDS}; i++) {
+              vec2 d = c - uMounds[i].xy;
+              h += uMounds[i].w * exp(-dot(d, d) / (uMounds[i].z * uMounds[i].z));
+            }
+            return h;
+          }
+          float roll(vec2 c) {
+            c *= ${F(CELL)};
+            float a = texture2D(uHeights, (c + vec2(uTime * .34, -uTime * .22)) / ${F(PATCH)}).r;
+            float b = texture2D(uHeights, (c.yx + vec2(31. - uTime * .13, 57. + uTime * .2)) / ${F(PATCH)}).r;
+            return max(a, b * .86) * ${F(CREST)} - 1.9;
+          }
+          // Terraces that ease from one step to the next instead of popping.
+          float terrace(float h) {
+            h /= .4;
+            float f = floor(h);
+            return (f + smoothstep(.34, .66, h - f)) * .4;
+          }`,
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          /* glsl */ `
+          float id = float(gl_InstanceID);
+          vec2 cell = vec2(mod(id, uSpan), floor(id / uSpan)) - floor(uSpan * .5) + uOrigin;
+          float mound = heap(cell);
+          vec2 tilt = vec2(heap(cell + vec2(1., 0.)), heap(cell + vec2(0., 1.))) - mound;
+          float raw = roll(cell) + mound;
+          float e = roll(cell + vec2(1., 0.)) + mound + tilt.x, w = roll(cell - vec2(1., 0.)) + mound - tilt.x;
+          float so = roll(cell + vec2(0., 1.)) + mound + tilt.y, n = roll(cell - vec2(0., 1.)) + mound - tilt.y;
+          vec2 view = vec2(viewMatrix[0][2], viewMatrix[2][2]);   // towards the camera, on the ground
+          vec2 mirror = vec2(view.x < 0. ? -1. : 1., view.y < 0. ? -1. : 1.);
+          vec3 flat3 = normal * vec3(mirror.x, 1., mirror.y);
+          // The whole block takes the slope of the billow it belongs to, so the sea models like something round.
+          vec3 slope = normalize(vec3((w - e) * .75, 1.1, (n - so) * .75));
+          vTop = flat3.y;
+          vec3 objectNormal = normalize(mix(flat3, slope, flat3.y > .5 ? 1. : .35));`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          /* glsl */ `
+          vec4 clip = projectionMatrix * viewMatrix * vec4(cell.x * ${F(CELL)}, ${F(level)}, cell.y * ${F(CELL)}, 1.);
+          float up = clip.y * .5 + .5;
+          float h = terrace(raw);
+          // Towards the horizon the sea thins into floes, then into nothing.
+          float thin = smoothstep(uHorizon - 0.12, uHorizon + 0.05, up);
+          float keep = smoothstep(.0, .5, raw + 2.7 - thin * 5.2);
+          vRise = raw;
+          vHollow = clamp(((e + w + n + so) * .25 - raw) * 1.4, 0., 1.);
+          // Billows shade the ones behind them: look a little way towards the light for anything taller.
+          vec2 towards = normalize(uSun.xz);
+          float climb = uSun.y / max(.05, length(uSun.xz)) * ${F(CELL)};
+          vShut = max(clamp((roll(cell + towards * 2.) + mound - raw - 2. * climb) * 1.3, 0., 1.), clamp((roll(cell + towards * 4.) + mound - raw - 4. * climb) * 1.3, 0., 1.));
+          vFar = smoothstep(uHorizon - 0.42, uHorizon + 0.02, up);
+          vec3 transformed = position * vec3(mirror.x, 1., mirror.y) * vec3(${F(CELL)} * keep, mix(.3, 5., keep * keep), ${F(CELL)} * keep);
+          transformed += vec3(cell.x * ${F(CELL)}, h, cell.y * ${F(CELL)});
+          if (keep < .3) transformed = vec3(0., -500., 0.);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          /* glsl */ `#include <common>
+          uniform vec3 uLit, uShade, uDeep, uGlow, uFar;
+          uniform float uKey, uTop;
+          varying float vRise, vHollow, vFar, vShut, vTop;`,
+        )
+        // Mirrored faces keep the normal they were given.
+        .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
+        .replace(
+          '#include <opaque_fragment>',
+          /* glsl */ `
+          // The scene's lights only decide HOW lit a face is; the inks decide what that looks like.
+          float key = dot(reflectedLight.directDiffuse, vec3(.333)) * PI / max(uKey, .001) / uTop;
+          // Stretch the contrast to what this height of sun can give, so midday billows model as well as evening ones.
+          float hi = min(1.75, .97 / uTop);
+          float sunny = smoothstep(hi - mix(1.45, .58, smoothstep(.45, .8, uTop)), hi, key) * (1. - .8 * vShut);
+          float lift = smoothstep(-1.9, 1.5, vRise);
+          vec3 body = mix(uDeep, uShade, lift * .85 + .15);
+          body = mix(body, uDeep, vHollow * .45 + (vTop < .5 ? .16 : 0.));
+          vec3 ink = mix(body, uLit, sunny * mix(.3, 1., lift));
+          ink += uGlow * smoothstep(1.3, 2.4, key) * .16 * (1. - vShut);
+          outgoingLight = mix(ink, mix(uFar, uLit, sunny * .8), vFar * .5);
+          #include <opaque_fragment>`,
+        );
+    };
+    return m;
+  }, [uniforms, level]);
+
+  useEffect(
+    () => () => {
+      geometry.dispose();
+      material.dispose();
+      uniforms.uHeights.value.dispose();
+    },
+    [geometry, material, uniforms],
+  );
+
+  // Blocks are placed in the shader; three only needs identity matrices.
+  useEffect(() => {
+    const m = mesh.current;
+    if (!m) return;
+    const id = new THREE.Matrix4();
+    for (let n = 0; n < m.count; n++) m.setMatrixAt(n, id);
+    m.instanceMatrix.needsUpdate = true;
+  }, [span]);
+
+  useFrame(({ camera }) => {
+    // Where the middle of the screen meets the sea.
+    const e = camera.matrixWorld.elements;
+    const k = (camera.position.y - level) / Math.max(0.2, e[9]);
+    uniforms.uOrigin.value.set(Math.round((camera.position.x - e[8] * k) / CELL), Math.round((camera.position.z - e[10] * k) / CELL));
+    uniforms.uTime.value = sceneTime.current;
+    uniforms.uKey.value = Math.max(0.35, (daylight.sunI * (daylight.sun.r + daylight.sun.g + daylight.sun.b)) / 3);
+    uniforms.uTop.value = Math.max(0.12, daylight.dir.y);
+  });
+
+  return (
+    <instancedMesh
+      key={span}
+      ref={mesh}
+      args={[geometry, material, span * span]}
+      position={[0, level, 0]}
+      receiveShadow
+      frustumCulled={false}
+      raycast={() => null}
+    />
+  );
+}

@@ -1,13 +1,16 @@
 import type { Feature } from '../voxel';
-import { BeaconBeam } from './BeaconBeam';
+import { Boo } from './Boo';
 import { LavaEmbers } from '../LavaEmbers';
 import { Critters } from './Critters';
 import { FloatingBook } from './FloatingBook';
 import { GlowSprites } from './Glows';
 import { AnvilGlow, BrazierFlames, CampfireFlames, FurnaceGlow, LanternGlow, TrophyCup } from './Props';
+import { Keeper } from './Keepers';
+import { Lamp } from './Lamp';
 import { Mill, Spillway } from './Skyworks';
 import { LavaFall } from './LavaFall';
 import { Smoke } from './Smoke';
+import { ArcadeScreen, Pennant, seaFrom } from './Weatherwork';
 
 /**
  * Feature registry: biomes (and props) emit typed `Feature` records; this maps each kind to the small component that
@@ -18,13 +21,21 @@ function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
     case 'mill':
       return <Mill pos={feature.pos} />;
     case 'lavaFall':
-      return <LavaFall pos={feature.pos} yaw={feature.yaw} />;
+      return <LavaFall pos={feature.pos} yaw={feature.yaw} fall={feature.pos[1] - seaFrom(seed)} />;
     case 'spillway':
-      return <Spillway pos={feature.pos} />;
+      return <Spillway pos={feature.pos} fall={feature.pos[1] - seaFrom(seed)} />;
     case 'smoke':
       return <Smoke pos={feature.pos} scale={feature.scale} />;
-    case 'beam':
-      return <BeaconBeam position={feature.pos} />;
+    case 'lamp':
+      return <Lamp pos={feature.pos} />;
+    case 'keeper':
+      return <Keeper who={feature.who} pos={feature.pos} yaw={feature.yaw} range={feature.range} />;
+    case 'boo':
+      return <Boo id={seed} pos={feature.pos} peek={feature.peek} yaw={feature.yaw} bath={feature.bath} />;
+    case 'screen':
+      return <ArcadeScreen pos={feature.pos} />;
+    case 'pennant':
+      return <Pennant pos={feature.pos} />;
     case 'floatingBook':
       return <FloatingBook pos={feature.pos} />;
     case 'furnaceGlow':

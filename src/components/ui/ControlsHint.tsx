@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { chunks } from '../../data/loadChunks';
 import { mapPins, useWorldStore } from '../../state/useWorldStore';
+import { BooLog } from './BooLayer';
 import { Stamp } from './Stamp';
 
 // CameraRig consumes these commands. The UI shell stays independent of WebGL.
@@ -19,6 +21,14 @@ export function ControlsHint() {
   const hover = useWorldStore(s => s.hover);
   const hovered = useWorldStore(s => s.hoveredId);
 
+  // Once someone has turned or zoomed the map they no longer need telling how.
+  const [steered, setSteered] = useState(false);
+  useEffect(() => {
+    const done = () => setSteered(true);
+    window.addEventListener('map-steered', done);
+    return () => window.removeEventListener('map-steered', done);
+  }, []);
+
   return <>
     <nav aria-label="Islands" className="island-pins" hidden={hidden}>
       {chunks.map(c => (
@@ -34,9 +44,10 @@ export function ControlsHint() {
       ))}
     </nav>
     {!hidden && <>
-      <div className="map-help">
-        <span>Drag to rotate</span><i /><span>Right-drag to pan</span><i /><span>Scroll to zoom</span>
+      <div className="map-help" data-done={steered}>
+        <span>Drag to turn</span><span>Right-drag to pan</span><span>Scroll to zoom</span>
       </div>
+      <div className="map-corner"><BooLog />
       <div className="map-tools" role="group" aria-label="Map controls">
         <button type="button" aria-label="Island labels" title="Island labels" aria-pressed={labels}
           onClick={() => { hover(null); toggle(); }}>
@@ -51,7 +62,7 @@ export function ControlsHint() {
         <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoomMap(1.25)}>
           <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg>
         </button>
-      </div>
+      </div></div>
     </>}
   </>;
 }

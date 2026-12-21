@@ -6,8 +6,8 @@ import { useDialog } from '../../hooks/useDialog';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useWorldStore } from '../../state/useWorldStore';
 import type { Chunk } from '../../types/chunk';
-import { Stamp } from './Stamp';
 import { CategoryBadge } from './CategoryBadge';
+import { Postage } from './Postage';
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -41,16 +41,9 @@ function Content({ chunk }: { chunk: Chunk }) {
     [chunk.content],
   );
   return (
-    <div className="space-y-3 text-[15px] leading-relaxed text-slate-200">
+    <div className="letter-body">
       {Array.isArray(chunk.content) ? (
-        <ul className="space-y-2.5">
-          {chunk.content.map((line, i) => (
-            <li key={i} className="flex gap-3">
-              <span aria-hidden className="mt-[0.55rem] h-2 w-2 shrink-0 bg-[#f2c180]" />
-              <span>{line}</span>
-            </li>
-          ))}
-        </ul>
+        <ul>{chunk.content.map((line, i) => <li key={i}>{line}</li>)}</ul>
       ) : (
         paragraphs.map((p, i) => <p key={i}>{p}</p>)
       )}
@@ -58,10 +51,11 @@ function Content({ chunk }: { chunk: Chunk }) {
   );
 }
 
+/** Every island writes back: its details arrive as an airmail letter, stamped and postmarked. */
 export function ChunkDrawer() {
   const selectedId = useWorldStore((s) => s.selectedId);
   const select = useWorldStore((s) => s.select);
-  const narrow = useMediaQuery('(max-width: 767px)');
+  const narrow = useMediaQuery('(max-width: 767px) and (min-height: 571px), (max-width: 767px) and (orientation: portrait)');
   const chunk = getChunk(selectedId);
   const open = !!chunk;
 
@@ -82,114 +76,64 @@ export function ChunkDrawer() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="drawer-title"
-          initial={narrow ? { y: '100%' } : { x: '110%' }}
-          animate={{ x: 0, y: 0 }}
-          exit={narrow ? { y: '100%' } : { x: '110%' }}
-          transition={{ type: 'spring', stiffness: 300, damping: 32 }}
-          className="field-panel chunk-drawer fixed inset-0 z-50 flex flex-col overflow-hidden border border-white/10 bg-[#233331] text-slate-50 md:inset-auto md:bottom-3 md:right-3 md:top-[76px] md:w-[min(46vw,560px)]"
+          initial={narrow ? { y: '105%', rotate: 0 } : { x: '112%', rotate: 5 }}
+          animate={{ x: 0, y: 0, rotate: 0 }}
+          exit={narrow ? { y: '105%' } : { x: '112%', rotate: 4 }}
+          transition={{ type: 'spring', stiffness: 210, damping: 25 }}
+          className="letter chunk-drawer"
         >
-          <div className="flex items-start justify-between gap-3 px-5 pb-3 pt-5">
-            <div className="flex flex-wrap items-center gap-3">
-              <Stamp name={chunk.biome} /><CategoryBadge category={chunk.category} />
-              {chunk.date && (
-                <time dateTime={chunk.date} className="font-pixel text-[11px] uppercase tracking-wider text-slate-300">
-                  {formatDate(chunk.date)}
-                </time>
-              )}
-            </div>
-            <button
-              ref={closeRef}
-              type="button"
-              onClick={() => select(null)}
-              aria-label="Close"
-              className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-sm border border-white/10 bg-white/5 transition-colors hover:bg-white/15"
-            >
-              <CloseIcon />
-            </button>
+          <div className="letter-top">
+            <CategoryBadge category={chunk.category} />
+            <button ref={closeRef} type="button" onClick={() => select(null)} aria-label="Close" className="icon-button"><CloseIcon /></button>
           </div>
 
-          <div key={chunk.id} className="glass-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5">
-            <motion.div
-              key={chunk.id}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25 }}
-              className="space-y-5"
-            >
-              <h2 id="drawer-title" className="text-3xl font-bold leading-tight tracking-tight">
-                {chunk.title}
-              </h2>
-              <p className="text-lg leading-snug text-slate-50/95">{chunk.summary}</p>
-
-              {chunk.tags.length > 0 && (
-                <ul className="flex flex-wrap gap-2" aria-label="Tags">
-                  {chunk.tags.map((t) => (
-                    <li
-                      key={t}
-                      className="rounded-sm border border-white/10 bg-white/10 px-2.5 py-1 text-xs font-medium text-slate-100"
-                    >
-                      {t}
-                    </li>
-                  ))}
-                </ul>
-              )}
+          <div key={chunk.id} className="letter-scroll">
+            <motion.div key={chunk.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}>
+              <div className="letter-head">
+                <div>
+                  <h2 id="drawer-title">{chunk.title}</h2>
+                  <p className="lead">{chunk.summary}</p>
+                </div>
+                <Postage name={chunk.biome} date={chunk.date} />
+              </div>
 
               <Content chunk={chunk} />
 
               {chunk.sections?.map(section => (
-                <section key={section.title} className="record-section">
+                <section key={section.title} className="record">
                   <h3>{section.title}</h3>
-                  <ul>
-                    {section.entries.map(entry => <li key={entry}>{entry}</li>)}
-                  </ul>
+                  <ul>{section.entries.map(entry => <li key={entry}>{entry}</li>)}</ul>
                 </section>
               ))}
 
+              {chunk.tags.length > 0 && (
+                <ul className="tags" aria-label="Tags">{chunk.tags.map((t) => <li key={t}>{t}</li>)}</ul>
+              )}
+
               {chunk.links && (
-                <div className="flex flex-wrap gap-2 pt-1">
-                  {LINK_META.filter(({ key }) => chunk.links?.[key]).map(({ key, label, Icon }) => {
+                <div className="letter-links">
+                  {LINK_META.filter(({ key }) => chunk.links?.[key]).map(({ key, label, Icon }, i) => {
                     const href = linkHref(key, chunk.links![key]!);
                     const external = !href.startsWith('mailto:');
                     return (
-                      <a
-                        key={key}
-                        href={href}
-                        {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                        className="inline-flex min-h-11 items-center gap-2 rounded-sm bg-[#f2c180] px-4 text-sm font-semibold text-slate-950 transition-colors hover:bg-[#ffdc9a]"
-                      >
-                        <Icon className="h-4 w-4" />
-                        {label}
+                      <a key={key} href={href} data-first={i === 0} {...(external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}>
+                        <Icon className="h-4 w-4" />{label}
                       </a>
                     );
                   })}
                 </div>
               )}
+              {chunk.date && <p className="sr-only">{formatDate(chunk.date)}</p>}
             </motion.div>
           </div>
 
           {prev && next && (
-            <footer className="grid grid-cols-2 gap-2 border-t border-white/10 p-3">
-              <button
-                type="button"
-                onClick={() => select(prev.id)}
-                className="flex min-h-11 min-w-0 items-center gap-2 rounded-sm border border-white/10 bg-white/5 px-3 text-left text-sm transition-colors hover:bg-white/15"
-              >
-                <ArrowLeftIcon className="h-4 w-4 shrink-0" />
-                <span className="min-w-0">
-                  <span className="block font-pixel text-[9px] uppercase tracking-wider text-slate-400">Prev</span>
-                  <span className="block truncate font-semibold">{prev.title}</span>
-                </span>
+            <footer>
+              <button type="button" onClick={() => select(prev.id)} aria-label={`Previous island: ${prev.title}`}>
+                <ArrowLeftIcon className="h-4 w-4 shrink-0" /><span>{prev.title}</span>
               </button>
-              <button
-                type="button"
-                onClick={() => select(next.id)}
-                className="flex min-h-11 min-w-0 items-center justify-end gap-2 rounded-sm border border-white/10 bg-white/5 px-3 text-right text-sm transition-colors hover:bg-white/15"
-              >
-                <span className="min-w-0">
-                  <span className="block font-pixel text-[9px] uppercase tracking-wider text-slate-400">Next</span>
-                  <span className="block truncate font-semibold">{next.title}</span>
-                </span>
-                <ArrowRightIcon className="h-4 w-4 shrink-0" />
+              <button type="button" onClick={() => select(next.id)} aria-label={`Next island: ${next.title}`}>
+                <span>{next.title}</span><ArrowRightIcon className="h-4 w-4 shrink-0" />
               </button>
             </footer>
           )}

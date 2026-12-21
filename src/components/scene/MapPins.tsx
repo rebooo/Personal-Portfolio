@@ -19,13 +19,13 @@ export function MapPins() {
     const short = height <= 570 && width > height;
     const compact = narrow || short || camera.zoom < 18;
     const pad = compact ? 22 : 66;
-    const top = short ? 94 : narrow ? 157 : 116;
+    const top = short ? 90 : narrow ? 152 : 122;
     for (const pin of pins) {
       const { layout: l, point } = pin;
       const offset = chunkOffsets.get(l.chunk.id);
       point.set(l.cx, (l.chunk.model ? l.elevation + 3 : l.topY + 0.15) + (offset?.y ?? 0), l.cz).project(camera);
       const x = (1 + point.x) * width / 2;
-      const y = (1 - point.y) * height / 2 - (narrow ? 10 : 16);
+      const y = (1 - point.y) * height / 2 - (narrow ? 12 : 20);
       pin.visible = !!offset?.ready && x > 0 && x < width && y > 0 && y < height;
       pin.x = THREE.MathUtils.clamp(x, pad, width - pad);
       pin.y = Math.max(y, top);

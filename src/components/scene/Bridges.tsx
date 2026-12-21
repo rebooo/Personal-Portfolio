@@ -5,7 +5,7 @@ import { LANDING_Y, bridgeLinks, chunkOrigin, getChunk, landingLocal } from '../
 import { hash01 } from '../../data/hash';
 import { chunkOffsets, motionScale, sceneTime, smoothstep01 } from './motion';
 
-const OVERLAP = 0.16; // planks reach this far onto each landing
+export const OVERLAP = 0.16; // planks reach this far onto each landing
 const WIDTH = 0.96; // the landing is 2 columns = 1.0 wide
 const HALF_W = 0.46;
 const PLANK_T = 0.07;
@@ -23,7 +23,9 @@ const GRASS = 0x5f8f3a;
 const STONE = [0x7d7f86, 0x6f7272, 0x8a8d94];
 const TIP = 0x5a4c42;
 
-interface Link {
+export interface Link {
+  /** Position in `bridgeLinks`. */
+  index: number;
   a: string;
   b: string;
   style: 'bridge' | 'stones';
@@ -62,6 +64,97 @@ interface Stone {
   grass: boolean;
 }
 
+function buildLinks() {
+  let p = 0;
+  let r = 0;
+  let s = 0;
+  const out: Link[] = [];
+  bridgeLinks.forEach((l, n) => {
+    const ca = getChunk(l.a);
+    const cb = getChunk(l.b);
+    if (!ca || !cb) return;
+    const oa = chunkOrigin(ca);
+    const ob = chunkOrigin(cb);
+    const la = landingLocal(l.aSide, l.aCol);
+    const lb = landingLocal(l.bSide, l.bCol);
+    const ax = oa[0] + la.x;
+    const az = oa[2] + la.z;
+    const bx = ob[0] + lb.x;
+    const bz = ob[2] + lb.z;
+    const planar = Math.hypot(bx - ax, bz - az);
+    const nStones = l.style === 'stones' ? Math.min(6, Math.max(4, Math.round(planar / 0.42))) : 0;
+    const link: Link = {
+      index: n,
+        a: l.a,
+      b: l.b,
+      style: l.style,
+      seed: l.seed,
+      ax,
+      ay: oa[1] + LANDING_Y,
+      az,
+      bx,
+      by: ob[1] + LANDING_Y,
+      bz,
+      nax: la.nx,
+      naz: la.nz,
+      nbx: lb.nx,
+      nbz: lb.nz,
+      planks: l.style === 'bridge' ? Math.max(6, Math.ceil((planar + OVERLAP * 2) / PLANK_STEP)) : 0,
+      stones: nStones,
+      stoneData: Array.from({ length: nStones }, (_, k) => ({
+        size: 0.36 + 0.12 * hash01(`${l.seed}|s${k}`),
+        lateral: (k % 2 ? 1 : -1) * (0.1 + 0.1 * hash01(`${l.seed}|l${k}`)),
+        bobW: 0.8 + 0.5 * hash01(`${l.seed}|b${k}`),
+        yaw: hash01(`${l.seed}|y${k}`) * 1.6,
+        grass: hash01(`${l.seed}|g${k}`) < 0.65,
+      })),
+      pFirst: p,
+      rFirst: r,
+      sFirst: s,
+      phase: n * 1.7 + l.seed * 3,
+    };
+    p += link.planks;
+    if (l.style === 'bridge') r += PER_BRIDGE_RAILS;
+    s += link.stones * STONE_PARTS;
+    out.push(link);
+  });
+  return { links: out, nPlanks: p, nRails: r, nStones: s };
+}
+
+
+let built: ReturnType<typeof buildLinks> | null = null;
+const links3 = () => (built ??= buildLinks());
+/** Every link, for whoever has to walk them. */
+export const allLinks = (): Link[] => links3().links;
+
+const sagOf = (l: Link) => SAG + 0.03 * motionScale.current * Math.sin(sceneTime.current * 1.3 + l.phase);
+
+/** Walking surface of a rope bridge at fraction `f` from island a to island b, moving with both islands. */
+export function deckPoint(l: Link, f: number, out: THREE.Vector3) {
+  const x0 = l.ax - l.nax * OVERLAP;
+  const z0 = l.az - l.naz * OVERLAP;
+  const x1 = l.bx - l.nbx * OVERLAP;
+  const z1 = l.bz - l.nbz * OVERLAP;
+  const y0 = l.ay + (chunkOffsets.get(l.a)?.y ?? 0);
+  const y1 = l.by + (chunkOffsets.get(l.b)?.y ?? 0);
+  return out.set(x0 + (x1 - x0) * f, deckY(y0, y1, sagOf(l), f) + PLANK_T / 2, z0 + (z1 - z0) * f);
+}
+
+/** Top of stepping stone `k`; −1 and `stones` are the landings at either end. */
+export function stonePoint(l: Link, k: number, out: THREE.Vector3) {
+  if (k < 0 || k >= l.stones) return deckPoint(l, k < 0 ? 0 : 1, out);
+  const st = l.stoneData[k];
+  const f = (k + 0.5) / l.stones;
+  const y0 = l.ay + (chunkOffsets.get(l.a)?.y ?? 0);
+  const y1 = l.by + (chunkOffsets.get(l.b)?.y ?? 0);
+  const dx = l.bx - l.ax;
+  const dz = l.bz - l.az;
+  const planar = Math.hypot(dx, dz);
+  const bob = 0.05 * motionScale.current * Math.sin(sceneTime.current * st.bobW + k * 1.9 + l.phase);
+  const y = y0 + (y1 - y0) * smoothstep01(f) + Math.sin(Math.PI * f) * 0.16 + bob;
+  return out.set(l.ax + dx * f - (dz / planar) * st.lateral, y, l.az + dz * f + (dx / planar) * st.lateral);
+}
+
 /**
  * Links between neighbouring chunks, derived from the data (≤ 3 instanced meshes for ALL of them):
  *  - 'bridge': rope-and-plank bridge. Planks follow the 3D segment between the two landings (angled in plan, sloping in
@@ -75,62 +168,7 @@ export function Bridges() {
   const rails = useRef<THREE.InstancedMesh>(null);
   const stones = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
-
-  const { links, nPlanks, nRails, nStones } = useMemo(() => {
-    let p = 0;
-    let r = 0;
-    let s = 0;
-    const out: Link[] = [];
-    bridgeLinks.forEach((l, n) => {
-      const ca = getChunk(l.a);
-      const cb = getChunk(l.b);
-      if (!ca || !cb) return;
-      const oa = chunkOrigin(ca);
-      const ob = chunkOrigin(cb);
-      const la = landingLocal(l.aSide, l.aCol);
-      const lb = landingLocal(l.bSide, l.bCol);
-      const ax = oa[0] + la.x;
-      const az = oa[2] + la.z;
-      const bx = ob[0] + lb.x;
-      const bz = ob[2] + lb.z;
-      const planar = Math.hypot(bx - ax, bz - az);
-      const nStones = l.style === 'stones' ? Math.min(6, Math.max(4, Math.round(planar / 0.42))) : 0;
-      const link: Link = {
-        a: l.a,
-        b: l.b,
-        style: l.style,
-        seed: l.seed,
-        ax,
-        ay: oa[1] + LANDING_Y,
-        az,
-        bx,
-        by: ob[1] + LANDING_Y,
-        bz,
-        nax: la.nx,
-        naz: la.nz,
-        nbx: lb.nx,
-        nbz: lb.nz,
-        planks: l.style === 'bridge' ? Math.max(6, Math.ceil((planar + OVERLAP * 2) / PLANK_STEP)) : 0,
-        stones: nStones,
-        stoneData: Array.from({ length: nStones }, (_, k) => ({
-          size: 0.36 + 0.12 * hash01(`${l.seed}|s${k}`),
-          lateral: (k % 2 ? 1 : -1) * (0.1 + 0.1 * hash01(`${l.seed}|l${k}`)),
-          bobW: 0.8 + 0.5 * hash01(`${l.seed}|b${k}`),
-          yaw: hash01(`${l.seed}|y${k}`) * 1.6,
-          grass: hash01(`${l.seed}|g${k}`) < 0.65,
-        })),
-        pFirst: p,
-        rFirst: r,
-        sFirst: s,
-        phase: n * 1.7 + l.seed * 3,
-      };
-      p += link.planks;
-      if (l.style === 'bridge') r += PER_BRIDGE_RAILS;
-      s += link.stones * STONE_PARTS;
-      out.push(link);
-    });
-    return { links: out, nPlanks: p, nRails: r, nStones: s };
-  }, []);
+  const { links, nPlanks, nRails, nStones } = links3();
 
   const place = (mesh: THREE.InstancedMesh, i: number, x: number, y: number, z: number, yaw: number, pitch: number, sx: number, sy: number, sz: number) => {
     dummy.position.set(x, y, z);
@@ -175,7 +213,7 @@ export function Bridges() {
         const dz = z1 - z0;
         const planar = Math.hypot(dx, dz);
         const yaw = Math.atan2(dx, dz);
-        const sag = SAG + 0.03 * ms * Math.sin(t * 1.3 + l.phase);
+        const sag = sagOf(l);
         const px = -dz / planar; // horizontal perpendicular
         const pz = dx / planar;
         const len3 = Math.hypot(planar, y1 - y0);

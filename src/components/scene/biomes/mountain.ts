@@ -9,10 +9,10 @@ const BASE = 3;
 const POOL_H = 6;
 const RIM_H = 7;
 // Stacked strata (the spec's #2e2622 / #3d302a / #4b3c33, lifted a touch so the bands read in daylight).
-const BANDS = [0x514762, 0x686080, 0x817693];
-const LIGHT_BAND = 0xc39492;
+const BANDS = [0x4d4360, 0x5d5272, 0x6f6286];
+const LIGHT_BAND = 0xb08492;
 const BASALT = [0x39314c, 0x433353, 0x544362];
-const PATH = [0x594a40, 0x4a3b33, 0x6b5a4c, 0x3a2e28];
+const PATH = [0x7d6c78, 0x72626f, 0x887783, 0x6b5b69];
 const FLOW = 0.75; // pulse-phase step per stream cell: a slow wave travelling downhill
 
 /** Stacked strata: three dark bands with an occasional lighter layer. */
@@ -279,10 +279,18 @@ export const mountain: BiomeSpec = {
       const y = peak * VOXEL;
       c.box([x, y + .68, z], [.085, 1.36, .085], 0x4a3954);
       c.lit([x, y + 1.4, z], .14, 0xffce54);
-      for (let i = 0; i < 5; i++) {
-        c.box([x + .13 + i * .2, y + 1.01 - .045 * i, z + Math.sin(i) * .06],
-          [.2, .61 - i * .1, .095], i === 1 ? 0xffce54 : 0xfa3b30);
-      }
+      c.features.push({ kind: 'pennant', pos: [x + .05, y + 1.04, z] });
+    }
+    // The crater is the best bath in the archipelago, if you happen to be a ghost.
+    if (s.pool) {
+      const [x, z] = columnToLocal(s.pool.i0 + 1.25, s.pool.j0 + 0.55);
+      c.features.push({ kind: 'boo', pos: [x, c.H[s.pool.i0 + 1][s.pool.j0 + 1] * VOXEL - 0.2, z], peek: [0, 0.1, 0], yaw: 0.5, bath: true });
+    }
+    // A goat, somewhere no goat should be able to reach.
+    const ledge = c.scatter(1, 1, 1, (i, j) => c.H[i][j] >= 5 && c.H[i][j] <= 9 && c.grid.top(i, j) === c.H[i][j] && !(s.pool && Math.hypot(i - s.pool.i0 - 1, j - s.pool.j0 - 1) < 3), (i, j) => i * 0.5 + j * 0.9 + c.H[i][j] * 0.4)[0];
+    if (ledge) {
+      c.features.push({ kind: 'keeper', who: 'goat', pos: c.surf(...ledge), yaw: 0.9 });
+      c.reserve(...ledge);
     }
     // Loose basalt rubble.
     for (const [i, j] of c.scatter(4, 2, 1)) {

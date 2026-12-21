@@ -58,7 +58,7 @@ export function buildUnderside(c: Ctx, depthScale = 1): number[][] {
       for (let l = 1; l <= dep; l++) {
         const fromBottom = dep - l;
         let col: number;
-        if (l <= dirtLayers) col = c.pick(DIRT);
+        if (l <= dirtLayers) col = DIRT[l % 2];
         else if (fromBottom < 2 && dep >= 5) col = c.pick(ROCK_TIP);
         else col = mixColor(STONE_TOP, STONE_DEEP, clamp((l - dirtLayers) / Math.max(1, maxD - dirtLayers), 0, 1));
         grid.set(i, -l, j, c.j(col, 0.05));
