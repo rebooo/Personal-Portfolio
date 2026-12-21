@@ -7,16 +7,13 @@ import { sceneTime } from './motion';
 import { skyLayers } from './skyLayers';
 import { AIR, airUniforms } from './Sky';
 import { mulberry32 } from './voxel';
+import { tiers, useQuality } from './quality';
 
-/** Edge of one cloud block (world units): bigger than an island voxel, so the sea reads as softer stuff than land. */
-const CELL = 0.8;
 /** The baked billows repeat every this many world units, on this many texels. */
 const PATCH = 112;
 const TEXELS = 256;
 /** World height of a full-scale texel. */
 const CREST = 4.2;
-/** Places where the sea piles up around an island's root. */
-const MOUNDS = 14;
 
 /** Tileable field of overlapping domes, big ones carrying little ones: cumulus seen from above. */
 function billows() {
@@ -63,7 +60,12 @@ function block() {
   const all = Array.from(g.getIndex()!.array);
   g.setIndex([...all.slice(0, 6), ...all.slice(12, 18), ...all.slice(24, 30)]);
   g.deleteAttribute('uv');
-  return g;
+  // gl_InstanceID places each block. No per-block attributes or identity matrices are needed.
+  const instances = new THREE.InstancedBufferGeometry();
+  instances.setAttribute('position', g.attributes.position);
+  instances.setAttribute('normal', g.attributes.normal);
+  instances.setIndex(g.index);
+  return instances;
 }
 
 /** A swell that travels: world xz, radius, height. The whale writes it. */
@@ -74,19 +76,16 @@ function mounds(sea: number) {
   const out: THREE.Vector4[] = [];
   for (const l of allLayouts()) {
     const t = l.data.tips[0];
-    if (!t || out.length >= MOUNDS - 1) continue;
+    if (!t) continue;
     const swell = THREE.MathUtils.clamp(0.9 - (l.bottomY - sea) * 0.2, 0.3, 1.1);
     out.push(new THREE.Vector4(l.origin[0] + t[0], l.origin[2] + t[2], 3.4, swell));
   }
-  while (out.length < MOUNDS - 1) out.push(new THREE.Vector4(0, 0, 1, 0));
   out.push(seaGuest);
   return out;
 }
 
 const F = (n: number) => n.toFixed(3);
 
-/** Most blocks ever drawn at once. Any window from a phone to an ultrawide needs far fewer, even fully zoomed out. */
-const CAPACITY = 90000;
 /** Spare sea (world units) past every edge of the screen: billows rise, sink and stand tall. */
 const SPARE = 9;
 
@@ -96,16 +95,16 @@ const SPARE = 9;
  * counted off in lines that lean with it (`x` = the block grid's long direction for this bearing). Blocks sit at fixed
  * places in the world; only which of them are drawn changes, and only ever off-screen.
  */
-function visiblePatch(camera: THREE.OrthographicCamera, size: { width: number; height: number }, level: number, out: Patch) {
+function visiblePatch(camera: THREE.OrthographicCamera, size: { width: number; height: number }, level: number, cell: number, out: Patch) {
   const e = camera.matrixWorld.elements;
   const sin = Math.max(0.2, e[9]);
   const flat = Math.hypot(e[8], e[10]) || 1;
   const k = (camera.position.y - level) / sin;
-  const gx = (camera.position.x - e[8] * k) / CELL;
-  const gz = (camera.position.z - e[10] * k) / CELL;
-  const tall = size.height / camera.zoom / sin / CELL;
-  const wide = size.width / camera.zoom / CELL;
-  const spare = SPARE / CELL;
+  const gx = (camera.position.x - e[8] * k) / cell;
+  const gz = (camera.position.z - e[10] * k) / cell;
+  const tall = size.height / camera.zoom / sin / cell;
+  const wide = size.width / camera.zoom / cell;
+  const spare = SPARE / cell;
   // Two directions on the ground and how far the view reaches along each, in blocks.
   const back = { x: -e[8] / flat, z: -e[10] / flat, lo: -0.5 * tall - spare, hi: (airUniforms.HOR.value + 0.07 - 0.5) * tall + spare };
   const side = { x: e[0], z: e[2], lo: -0.5 * wide - spare, hi: 0.5 * wide + spare };
@@ -114,14 +113,13 @@ function visiblePatch(camera: THREE.OrthographicCamera, size: { width: number; h
   out.alongX = Math.abs(p.x) >= Math.abs(p.z);
   const [pm, pn, qm, qn] = out.alongX ? [p.x, p.z, q.x, q.z] : [p.z, p.x, q.z, q.x];
   const [om, on] = out.alongX ? [gx, gz] : [gz, gx];
-  const reach = [p.lo, p.hi].flatMap((a) => [q.lo, q.hi].map((b) => a * pm + b * qm));
-  const first = Math.floor(om + Math.min(...reach));
-  const lines = Math.ceil(om + Math.max(...reach)) - first + 1;
-  const ends = [q.lo * (qn - (qm * pn) / pm), q.hi * (qn - (qm * pn) / pm)];
+  const first = Math.floor(om + Math.min(p.lo * pm, p.hi * pm) + Math.min(q.lo * qm, q.hi * qm));
+  const lines = Math.ceil(om + Math.max(p.lo * pm, p.hi * pm) + Math.max(q.lo * qm, q.hi * qm)) - first + 1;
   out.lean = pn / pm;
+  const span = qn - qm * out.lean;
   out.first = first;
-  out.start = on - om * out.lean + Math.min(...ends) - 1;
-  out.across = Math.ceil(Math.abs(ends[1] - ends[0])) + 3;
+  out.start = on - om * out.lean + Math.min(q.lo * span, q.hi * span) - 1;
+  out.across = Math.ceil(Math.abs((q.hi - q.lo) * span)) + 3;
   out.count = lines * out.across;
 }
 interface Patch {
@@ -140,13 +138,16 @@ interface Patch {
  * the horizon it dissolves, pixel by pixel, into the same air the sky is painted with. Colour comes from the shared daylight inks: lit where the key light lands, shaded where it does not.
  */
 export function CloudSea() {
-  const mesh = useRef<THREE.InstancedMesh>(null);
+  const quality = useQuality();
+  const cell = tiers[quality].cell;
   const level = skyLayers().sea;
   const patch = useRef<Patch>({ alongX: true, first: 0, start: 0, lean: 0, across: 1, count: 0 });
   const geometry = useMemo(block, []);
   const uniforms = useMemo(
     () => ({
       uHeights: { value: billows() },
+      uCell: { value: 1 },
+      uFine: { value: true },
       uTime: { value: 0 },
       ...airUniforms,
       uScreen: { value: 1 },
@@ -173,24 +174,25 @@ export function CloudSea() {
           '#include <common>',
           /* glsl */ `#include <common>
           uniform sampler2D uHeights;
-          uniform float uTime, uAlongX, HOR;
+          uniform float uTime, uAlongX, HOR, uCell;
+          uniform bool uFine;
           uniform vec4 uPatch; // first line, start of line 0, lean per line, blocks per line
           uniform vec3 uSun;
-          uniform vec4 uMounds[${MOUNDS}];
+          uniform vec4 uMounds[${uniforms.uMounds.value.length}];
           varying float vRise, vHollow, vShut, vTop;
-          // Two drifting layers of billows; whichever stands taller is the surface. The mounds under it are smooth and
-          // wide, so one evaluation per block (heap) is shared by its neighbours.
-          float heap(vec2 c) {
-            c *= ${F(CELL)};
-            float h = 0.;
-            for (int i = 0; i < ${MOUNDS}; i++) {
-              vec2 d = c - uMounds[i].xy;
-              h += uMounds[i].w * exp(-dot(d, d) / (uMounds[i].z * uMounds[i].z));
+          // Height and analytic gradient in a single pass over the actual island roots and the whale.
+          vec3 heap(vec2 c) {
+            vec3 h = vec3(0.);
+            for (int i = 0; i < ${uniforms.uMounds.value.length}; i++) {
+              vec2 d = c * uCell - uMounds[i].xy;
+              float inv = 1. / (uMounds[i].z * uMounds[i].z);
+              float height = uMounds[i].w * exp(-dot(d, d) * inv);
+              h += height * vec3(1., -2. * d * inv * uCell);
             }
             return h;
           }
           float roll(vec2 c) {
-            c *= ${F(CELL)};
+            c *= uCell;
             float a = texture2D(uHeights, (c + vec2(uTime * .15, -uTime * .09)) / ${F(PATCH)}).r;
             float b = texture2D(uHeights, (c.yx * .81 + vec2(31. - uTime * .06, 57. + uTime * .09)) / ${F(PATCH)}).r;
             return max(a, b * .86) * ${F(CREST)} - 1.9;
@@ -209,8 +211,9 @@ export function CloudSea() {
           float line = uPatch.x + float(gl_InstanceID / across);
           float along = floor(uPatch.y + line * uPatch.z) + float(gl_InstanceID % across);
           vec2 cell = uAlongX > .5 ? vec2(line, along) : vec2(along, line);
-          float mound = heap(cell);
-          vec2 tilt = vec2(heap(cell + vec2(1., 0.)), heap(cell + vec2(0., 1.))) - mound;
+          vec3 swell = heap(cell);
+          float mound = swell.x;
+          vec2 tilt = swell.yz;
           float raw = roll(cell) + mound;
           float e = roll(cell + vec2(1., 0.)) + mound + tilt.x, w = roll(cell - vec2(1., 0.)) + mound - tilt.x;
           float so = roll(cell + vec2(0., 1.)) + mound + tilt.y, n = roll(cell - vec2(0., 1.)) + mound - tilt.y;
@@ -225,17 +228,24 @@ export function CloudSea() {
         .replace(
           '#include <begin_vertex>',
           /* glsl */ `
-          vec4 clip = projectionMatrix * viewMatrix * vec4(cell.x * ${F(CELL)}, ${F(level)}, cell.y * ${F(CELL)}, 1.);
+          vec4 clip = projectionMatrix * viewMatrix * vec4(cell.x * uCell, ${F(level)}, cell.y * uCell, 1.);
           float up = clip.y * .5 + .5;
           float h = terrace(raw);
           vRise = raw;
           vHollow = clamp(((e + w + n + so) * .25 - raw) * 1.4, 0., 1.);
           // Billows shade the ones behind them: look a little way towards the light for anything taller.
           vec2 towards = normalize(uSun.xz);
-          float climb = uSun.y / max(.05, length(uSun.xz)) * ${F(CELL)};
-          vShut = max(clamp((roll(cell + towards * 2.) + mound - raw - 2. * climb) * 1.3, 0., 1.), clamp((roll(cell + towards * 4.) + mound - raw - 4. * climb) * 1.3, 0., 1.));
-          vec3 transformed = position * vec3(mirror.x, 1., mirror.y) * vec3(${F(CELL)}, 5., ${F(CELL)});
-          transformed += vec3(cell.x * ${F(CELL)}, h, cell.y * ${F(CELL)});
+          float climb = uSun.y / max(.05, length(uSun.xz)) * uCell;
+          vShut = 0.;
+          if (uFine) {
+            vShut = max(clamp((roll(cell + towards * 2.) + mound - raw - 2. * climb) * 1.3, 0., 1.), clamp((roll(cell + towards * 4.) + mound - raw - 4. * climb) * 1.3, 0., 1.));
+          }
+          // Only the exposed wall matters. Leave overlap for curvature of the swell and step rounding.
+          float nextX = mirror.x > 0. ? e : w;
+          float nextZ = mirror.y > 0. ? so : n;
+          float wall = max(.05, h - terrace(normal.x > .5 ? nextX : nextZ) + .55);
+          vec3 transformed = position * vec3(mirror.x, 1., mirror.y) * vec3(uCell, wall, uCell);
+          transformed += vec3(cell.x * uCell, h, cell.y * uCell);
           // Past the far side of the mist nothing can be seen, so nothing is drawn.
           if (up > HOR + .2) transformed = vec3(0., -500., 0.);`,
         );
@@ -268,7 +278,8 @@ export function CloudSea() {
           vec2 at = gl_FragCoord.xy / uScreen / vec2(aspect, 1.);
           if (at.y > HOR + .07) discard;   // all air from here up: leave the real sky, sun and far clouds alone
           float mist = smoothstep(HOR - .26, HOR + .07, at.y);
-          outgoingLight = mix(ink, air(brush(at)), mist * mist * (3. - 2. * mist));
+          outgoingLight = ink;
+          if (mist > 0.) outgoingLight = mix(ink, air(brush(at)), mist * mist * (3. - 2. * mist));
           #include <opaque_fragment>`,
         );
     };
@@ -284,23 +295,16 @@ export function CloudSea() {
     [geometry, material, uniforms],
   );
 
-  // Blocks are placed in the shader; three only needs identity matrices.
-  useEffect(() => {
-    const m = mesh.current;
-    if (!m) return;
-    const id = new THREE.Matrix4();
-    for (let n = 0; n < CAPACITY; n++) m.setMatrixAt(n, id);
-    m.instanceMatrix.needsUpdate = true;
-  }, []);
-
   useFrame(({ camera, gl, size }) => {
     uniforms.uScreen.value = gl.domElement.height;
     const p = patch.current;
     camera.updateMatrixWorld();
-    visiblePatch(camera as THREE.OrthographicCamera, size, level, p);
+    visiblePatch(camera as THREE.OrthographicCamera, size, level, cell, p);
+    uniforms.uCell.value = cell;
+    uniforms.uFine.value = quality >= 3;
     uniforms.uPatch.value.set(p.first, p.start, p.lean, p.across);
     uniforms.uAlongX.value = p.alongX ? 1 : 0;
-    if (mesh.current) mesh.current.count = Math.min(CAPACITY, p.count);
+    geometry.instanceCount = p.count;
     if (import.meta.env.DEV) (window as unknown as { __sea?: number }).__sea = p.count;
     uniforms.uTime.value = sceneTime.current;
     uniforms.uKey.value = Math.max(0.35, (daylight.sunI * (daylight.sun.r + daylight.sun.g + daylight.sun.b)) / 3);
@@ -308,9 +312,10 @@ export function CloudSea() {
   });
 
   return (
-    <instancedMesh
-      ref={mesh}
-      args={[geometry, material, CAPACITY]}
+    <mesh
+      geometry={geometry}
+      material={material}
+      renderOrder={2}
       position={[0, level, 0]}
       receiveShadow
       frustumCulled={false}

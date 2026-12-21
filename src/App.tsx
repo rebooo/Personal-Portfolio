@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
+import type { Graphics } from './components/scene/quality';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BooLayer } from './components/ui/BooLayer';
 import { ChunkDrawer } from './components/ui/ChunkDrawer';
@@ -15,12 +16,19 @@ import { useWorldStore } from './state/useWorldStore';
 // The 3D world is a separate chunk so the HUD/UI shell paints first.
 const WorldCanvas = lazy(() => import('./components/scene/WorldCanvas'));
 
-function hasWebGL(): boolean {
+// Three requires WebGL 2. Reuse this capability check to avoid expensive first frames on software GL.
+function detectGraphics(): Graphics | null {
   try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+    const gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return null;
+    const debug = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : '';
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    if (/swiftshader|llvmpipe|software rasterizer|microsoft basic render/i.test(renderer)) return 'software';
+    if (/intel.*(?:uhd|iris|hd graphics)|radeon\(tm\) graphics/i.test(renderer)) return 'integrated';
+    return 'default';
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -39,7 +47,7 @@ function NoWebGLNote() {
 }
 
 export default function App() {
-  const [webgl, setWebgl] = useState(hasWebGL);
+  const [webgl, setWebgl] = useState(detectGraphics);
   const sceneReady = useWorldStore((s) => s.sceneReady);
   const openList = useWorldStore((s) => s.openList);
 
@@ -57,10 +65,10 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <div className="fixed inset-0 overflow-hidden bg-[#7d83c9]">
         {webgl ? (
-          <ErrorBoundary fallback={<NoWebGLNote />} onError={() => setWebgl(false)}>
+          <ErrorBoundary fallback={<NoWebGLNote />} onError={() => setWebgl(null)}>
             <div className="absolute inset-0">
               <Suspense fallback={null}>
-                <WorldCanvas />
+                <WorldCanvas graphics={webgl} />
               </Suspense>
             </div>
           </ErrorBoundary>

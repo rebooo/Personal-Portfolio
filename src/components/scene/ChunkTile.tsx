@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Chunk } from '../../types/chunk';
@@ -6,10 +6,11 @@ import { useWorldStore } from '../../state/useWorldStore';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { ErrorBoundary } from '../ErrorBoundary';
 import { BiomeGeometry } from './BiomeGeometry';
-import { GlbChunk } from './GlbChunk';
 import { chunkLayout } from './layout';
 import { chunkOffsets, interaction, motionScale, sceneDt, sceneTime, smoothstep01 } from './motion';
 import { hashString, mulberry32 } from './voxel';
+
+const GlbChunk = lazy(() => import('./GlbChunk').then(m => ({ default: m.GlbChunk })));
 
 /** Islands surface through the cloud sea one after another, home first. */
 const RISE_MS = 1900;

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COLUMNS as N, VOXEL } from '../../../data/loadChunks';
+import { PieceMesh } from '../FigureBatches';
 import { boxesGeometry } from '../mesher';
 import { useWorldStore } from '../../../state/useWorldStore';
 import { FUTURE_SAMPLES, motionScale, residentPose, sceneDt, sceneTime } from '../motion';
@@ -410,7 +411,7 @@ export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
     const goal = useWorldStore.getState().selectedId === seed ? OUTLINE : 0;
     u.uAlpha.value = ms === 0 ? goal : THREE.MathUtils.damp(u.uAlpha.value, goal, 4, sceneDt.current);
     if (Math.abs(u.uAlpha.value - goal) < 0.005) u.uAlpha.value = goal;
-    outlineMaterial.visible = u.uAlpha.value > 0;
+    maskMaterial.visible = outlineMaterial.visible = u.uAlpha.value > 0;
     const zoom = Math.max(1, state.camera.zoom);
     u.uGrow.value = OUTLINE_PX / zoom;
     u.uBias.value = OUTLINE_BIAS + 4 / zoom;
@@ -436,9 +437,9 @@ export function Resident({ data, seed }: { data: ChunkData; seed: string }) {
 
   const mesh = (part: { body: THREE.BufferGeometry; hull: THREE.BufferGeometry }) => (
     <>
-      <mesh geometry={part.body} material={maskMaterial} renderOrder={MASK_ORDER} raycast={() => null} />
+      <PieceMesh geometry={part.body} material={maskMaterial} order={MASK_ORDER} />
       <mesh geometry={part.hull} material={outlineMaterial} renderOrder={OUTLINE_ORDER} frustumCulled={false} raycast={() => null} />
-      <mesh geometry={part.body} material={material} renderOrder={BODY_ORDER} castShadow raycast={() => null} />
+      <PieceMesh geometry={part.body} material={material} order={BODY_ORDER} shadow />
     </>
   );
 

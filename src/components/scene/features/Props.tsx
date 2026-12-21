@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useQuality } from '../quality';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { nightFactor } from '../../../state/useWorldStore';
@@ -23,6 +24,7 @@ const FLAMES = [
 export function CampfireFlames({ pos }: { pos: Vec3 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const mat = useRef<THREE.MeshBasicMaterial>(null);
+  const lights = useQuality() >= 3;
   const light = useRef<THREE.PointLight>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
@@ -59,7 +61,7 @@ export function CampfireFlames({ pos }: { pos: Vec3 }) {
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial ref={mat} toneMapped={false} />
       </instancedMesh>
-      <pointLight ref={light} position={[0, 0.7, 0]} color="#ff9a3c" intensity={0} distance={6} decay={2} />
+      {lights && <pointLight ref={light} position={[0, 0.7, 0]} color="#ff9a3c" intensity={0} distance={6} decay={2} />}
     </group>
   );
 }
@@ -69,6 +71,7 @@ export function CampfireFlames({ pos }: { pos: Vec3 }) {
 /** Glowing lamp cube (flickers ±8 %) + warm point light that rises with the night. `pos` = foot of the post. */
 export function LanternGlow({ pos }: { pos: Vec3 }) {
   const glow = useRef<THREE.MeshBasicMaterial>(null);
+  const lights = useQuality() >= 3;
   const light = useRef<THREE.PointLight>(null);
   useFrame(() => {
     const n = nightFactor.current;
@@ -82,7 +85,7 @@ export function LanternGlow({ pos }: { pos: Vec3 }) {
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial ref={glow} color="#ffd27a" toneMapped={false} />
       </mesh>
-      <pointLight ref={light} position={[0, 1.1, 0]} color="#ffc46b" intensity={0} distance={6} decay={2} />
+      {lights && <pointLight ref={light} position={[0, 1.1, 0]} color="#ffc46b" intensity={0} distance={6} decay={2} />}
     </group>
   );
 }
@@ -214,6 +217,7 @@ const FURNACE_BOXES: DecorBox[] = [
 /** Flickering emissive furnace mouth (glowing back + coal bed, ONE mesh) + a small warm point light scaled by the night factor. */
 export function FurnaceGlow({ pos, rotY }: { pos: Vec3; rotY: number }) {
   const glow = useRef<THREE.MeshBasicMaterial>(null);
+  const lights = useQuality() >= 3;
   const light = useRef<THREE.PointLight>(null);
   const geometry = useMemo(() => boxesGeometry(FURNACE_BOXES)!, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
@@ -228,7 +232,7 @@ export function FurnaceGlow({ pos, rotY }: { pos: Vec3; rotY: number }) {
       <mesh geometry={geometry} frustumCulled={false} raycast={() => null}>
         <meshBasicMaterial ref={glow} vertexColors toneMapped={false} />
       </mesh>
-      <pointLight ref={light} position={[0, 0.1, 0.5]} color="#ff8a3a" intensity={0} distance={5} decay={2} />
+      {lights && <pointLight ref={light} position={[0, 0.1, 0.5]} color="#ff8a3a" intensity={0} distance={5} decay={2} />}
     </group>
   );
 }

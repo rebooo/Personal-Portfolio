@@ -10,6 +10,7 @@ import { chunkOffsets } from './motion';
 export function MapPins() {
   const pins = useMemo(() => allLayouts().map(layout => ({
     layout, point: new THREE.Vector3(), x: 0, y: 0, visible: false,
+    node: null as HTMLButtonElement | null, lastX: NaN, lastY: NaN, compact: false,
   })), []);
 
   useFrame(({ camera, size: { width, height } }) => {
@@ -35,17 +36,27 @@ export function MapPins() {
       const p = pins[i];
       const node = mapPins.get(p.layout.chunk.id);
       if (!node) continue;
-      node.style.visibility = p.visible ? 'visible' : 'hidden';
+      const visibility = p.visible ? 'visible' : 'hidden';
+      if (node.style.visibility !== visibility) node.style.visibility = visibility;
       if (!p.visible) continue;
-      node.classList.toggle('compact', compact);
+      if (p.node !== node || p.compact !== compact) {
+        node.classList.toggle('compact', compact);
+        p.compact = compact;
+      }
       for (let j = 0; j < i; j++) {
         const other = pins[j];
         if (other.visible && Math.abs(p.x - other.x) < (compact ? 39 : 132)) {
           p.y = Math.max(p.y, other.y + (short ? 37 : 45));
         }
       }
-      const transform = `translate3d(${Math.round(p.x)}px,${Math.round(p.y)}px,0) translate(-50%, -100%)`;
-      if (node.style.transform !== transform) node.style.transform = transform;
+      const x = Math.round(p.x);
+      const y = Math.round(p.y);
+      if (p.node !== node || p.lastX !== x || p.lastY !== y) {
+        node.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%, -100%)`;
+        p.lastX = x;
+        p.lastY = y;
+        p.node = node;
+      }
     }
   });
   return null;

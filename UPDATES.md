@@ -2,7 +2,21 @@
 
 ## 2026-12-21
 
+- Added five adaptive quality tiers with display pixel budgets, hardware hints and sustained frame-time checks.
+- Limited MSAA to high-end starts and scaled shadow resolution and refresh rates down to zero on low tiers.
+- Kept emissive lights while trimming point lights, terrain shaders and optional particles on smaller devices.
+- Batched animated figure parts and ghosts and skipped the resident stencil pass when the outline is hidden.
+- Folded foliage and decorations into low-end terrain, skipped back faces by camera direction and shared the wind clock.
+- Enabled frustum culling for static voxel meshes and packed terrain vertex data into smaller buffers.
+- Replaced the cloud sea's identity matrices with shader instance IDs and simplified billow slopes, walls and mist.
+- Drew the sky behind opaque geometry and skipped daytime star and meteor calculations.
+- Throttled idle animation and suspended hidden, covered and settled reduced-motion scenes with input wake-up.
+- Limited bridge transform uploads and skipped redundant map pin and ghost button updates.
+- Kept stationary island pins clickable when a ghost target overlaps them.
+- Deferred the optional GLB loader, released the WebGL 2 probe context and bounded the loading overlay wait.
+- Added a Playwright production profiler and documented the performance results and scene workflow.
 - Merged "Above the Weather" into `main` and deployed it to reboo.win; updated the handoff and README to match.
+- Shipped the adaptive quality and profiling work to reboo.win; README now documents `npm run profile` and [PERFORMANCE.md](PERFORMANCE.md).
 
 "Above the Weather":
 

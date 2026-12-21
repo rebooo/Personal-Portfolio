@@ -128,6 +128,8 @@ export const airUniforms = {
   glowC: { value: daylight.glow },
 };
 
+const airKeys = Object.keys(airUniforms) as (keyof typeof airUniforms)[];
+
 const fragment = /* glsl */ `
 ${AIR}
 uniform float stars, time;
@@ -141,17 +143,19 @@ void main() {
 
   vec3 col = air(px);
 
-  // Stars, with the odd four-pointed one.
-  vec2 st = px / 13.;
-  float v = hash(floor(st));
-  vec2 ray = abs(fract(st) * 13. - vec2(2. + floor(fract(v * 84.) * 9.), 2. + floor(fract(v * 412.) * 9.)) - .5);
-  float star = step(max(ray.x, ray.y), .1) + step(.964, v) * step(min(ray.x, ray.y), .1) * step(max(ray.x, ray.y), 1.1);
-  col += stars * smoothstep(.02, .5, y) * step(.55, v) * (.55 + .3 * sin(time * 1.65 + v * 64.)) * star * (1. - discAt(uv));
-  // A meteor now and then.
-  float phase = mod(time + 5., 23.);
-  vec2 meteor = px / ROWS - vec2(aspect * .3 + phase * .32, .97 - phase * .16);
-  float tail = smoothstep(-.14, 0., meteor.x) * step(meteor.x, 0.) * (1. - smoothstep(.001, .0045, abs(meteor.y + meteor.x * .5)));
-  col += vec3(.8, .91, 1.) * max(0., stars - .4) * 1.6 * tail * smoothstep(0., .22, phase) * (1. - smoothstep(.54, .85, phase));
+  if (stars > 0.) {
+    // Stars, with the odd four-pointed one.
+    vec2 st = px / 13.;
+    float v = hash(floor(st));
+    vec2 ray = abs(fract(st) * 13. - vec2(2. + floor(fract(v * 84.) * 9.), 2. + floor(fract(v * 412.) * 9.)) - .5);
+    float star = step(max(ray.x, ray.y), .1) + step(.964, v) * step(min(ray.x, ray.y), .1) * step(max(ray.x, ray.y), 1.1);
+    col += stars * smoothstep(.02, .5, y) * step(.55, v) * (.55 + .3 * sin(time * 1.65 + v * 64.)) * star * (1. - discAt(uv));
+    // A meteor now and then.
+    float phase = mod(time + 5., 23.);
+    vec2 meteor = px / ROWS - vec2(aspect * .3 + phase * .32, .97 - phase * .16);
+    float tail = smoothstep(-.14, 0., meteor.x) * step(meteor.x, 0.) * (1. - smoothstep(.001, .0045, abs(meteor.y + meteor.x * .5)));
+    col += vec3(.8, .91, 1.) * max(0., stars - .4) * 1.6 * tail * smoothstep(0., .22, phase) * (1. - smoothstep(.54, .85, phase));
+  }
 
   float halo = haloAt(uv);
   float disc = discAt(uv);
@@ -211,17 +215,17 @@ export function Sky() {
     const x = 0.5 + Math.sin((daylight.az - 24) * (Math.PI / 180)) * (narrow ? 0.36 : 0.4);
     airUniforms.sunAt.value.set(x, horizon.value + 0.02 + (daylight.el / 90) * (narrow ? 0.36 : 0.5) * ((1 - horizon.value) / 0.4));
     // Shader materials may hold their own copies; keep them pointing at the shared values.
-    for (const [k, v] of Object.entries(airUniforms)) u[k].value = v.value;
+    for (const key of airKeys) u[key].value = airUniforms[key].value;
     u.lit.value = daylight.lit;
     u.shade.value = daylight.shade;
   });
+  // Draw at far depth after the opaque world, so covered pixels skip the sky shader.
   return (
-    <mesh renderOrder={-1000} frustumCulled={false} raycast={() => null}>
+    <mesh renderOrder={1000} frustumCulled={false} raycast={() => null}>
       <planeGeometry args={[2, 2]} />
       <shaderMaterial
         ref={material}
         uniforms={uniforms}
-        depthTest={false}
         depthWrite={false}
         toneMapped={false}
         vertexShader="varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }"

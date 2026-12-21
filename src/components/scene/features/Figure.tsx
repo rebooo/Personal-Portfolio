@@ -1,5 +1,6 @@
 import { useEffect, useMemo, type RefObject } from 'react';
 import * as THREE from 'three';
+import { PieceMesh } from '../FigureBatches';
 import { boxesGeometry } from '../mesher';
 import type { DecorBox, Vec3 } from '../voxel';
 
@@ -27,7 +28,7 @@ export function useParts<K extends string>(build: () => Record<K, DecorBox[]>): 
 }
 
 export function Part({ geometry, shadow = true }: { geometry: THREE.BufferGeometry; shadow?: boolean }) {
-  return <mesh geometry={geometry} material={folkMaterial} castShadow={shadow} raycast={() => null} />;
+  return <PieceMesh geometry={geometry} material={folkMaterial} shadow={shadow} />;
 }
 
 export interface Outfit {

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { CHUNK_SIZE } from '../../data/loadChunks';
@@ -23,5 +23,7 @@ export function GlbChunk({ url }: { url: string }) {
     root.position.set(-center.x, -box.min.y, -center.z);
     return root;
   }, [scene]);
+  // Loading may finish after a reduced-motion map has gone to sleep.
+  useLayoutEffect(() => { window.dispatchEvent(new Event('map-loaded')); }, [object]);
   return <primitive object={object} />;
 }

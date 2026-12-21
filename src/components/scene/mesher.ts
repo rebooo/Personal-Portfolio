@@ -42,6 +42,8 @@ export function linearRGB(hex: number): [number, number, number] {
   return c;
 }
 
+const unorm = (value: number) => Math.round(value * 65535);
+
 class Builder {
   pos: number[] = [];
   nor: number[] = [];
@@ -55,20 +57,43 @@ class Builder {
   idx: number[] = [];
   vertexCount = 0;
 
-  build(withGlowAttrs: boolean): THREE.BufferGeometry | null {
+  build(withGlowAttrs: boolean, directional = false): THREE.BufferGeometry | null {
     if (this.vertexCount === 0) return null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.col), 3));
+    // Voxel normals and face UVs are exactly -1, 0 or 1. Keep linear colour precision in 16 bits.
+    g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(this.nor), 3, true));
+    g.setAttribute('color', new THREE.BufferAttribute(new Uint16Array(this.col), 3, true));
     if (withGlowAttrs) {
       g.setAttribute('aCentre', new THREE.BufferAttribute(new Float32Array(this.centre), 3));
       g.setAttribute('aPhase', new THREE.BufferAttribute(new Float32Array(this.phase), 2));
     }
     if (this.rim.length) {
-      g.setAttribute('aUv', new THREE.BufferAttribute(new Float32Array(this.uv), 2));
+      g.setAttribute('aUv', new THREE.BufferAttribute(new Uint8Array(this.uv), 2));
       g.setAttribute('aRim', new THREE.BufferAttribute(new Uint8Array(this.rim), 4));
-      g.setAttribute('aTurf', new THREE.BufferAttribute(new Float32Array(this.turf), 4));
+      g.setAttribute('aTurf', new THREE.BufferAttribute(new Uint16Array(this.turf), 4, true));
+    }
+    if (directional) {
+      // A fixed, orthographic viewing direction applies to the entire mesh. Store four index ranges
+      // without copying vertices. At an axis crossing use the complete range to allow for island tilt.
+      const full = this.idx.length;
+      const ranges = [{ start: 0, count: full }];
+      for (const x of [-1, 1]) {
+        for (const z of [-1, 1]) {
+          const start = this.idx.length;
+          for (let i = 0; i < full; i += 6) {
+            const n = this.idx[i] * 3;
+            if (this.nor[n + 1] === 0 && (
+              (this.nor[n] * x === -127 && this.nor[n + 2] === 0) ||
+              (this.nor[n + 2] * z === -127 && this.nor[n] === 0)
+            )) continue;
+            for (let j = 0; j < 6; j++) this.idx.push(this.idx[i + j]);
+          }
+          ranges.push({ start, count: this.idx.length - start });
+        }
+      }
+      g.userData.ranges = ranges;
+      g.setDrawRange(0, full);
     }
     g.setIndex(
       this.vertexCount > 65535
@@ -94,7 +119,7 @@ export interface MeshedGrid {
  * normals), ONE for the emissive voxels (lava / magma / glowing caps) and ONE translucent water geometry.
  * Only faces whose neighbouring cell is empty are emitted (opaque voxels also show their face towards water).
  */
-export function meshGrid(grid: VoxelGrid): MeshedGrid {
+export function meshGrid(grid: VoxelGrid, paint = true, staticBoxes?: readonly DecorBox[]): MeshedGrid {
   const solid = new Builder();
   const glow = new Builder();
   const water = new Builder();
@@ -110,6 +135,7 @@ export function meshGrid(grid: VoxelGrid): MeshedGrid {
         const out = cls === CELL_SOLID ? solid : cls === CELL_GLOW ? glow : water;
 
         for (const f of FACES) {
+          if (staticBoxes && cls === CELL_SOLID && f.n[1] < 0) continue;
           const ni = i + f.n[0];
           const nk = k + f.n[1];
           const nj = j + f.n[2];
@@ -138,22 +164,23 @@ export function meshGrid(grid: VoxelGrid): MeshedGrid {
 
           const base = out.vertexCount;
           // Side faces store their uv with v pointing up, whichever way the face winds.
+          const painted = paint && cls === CELL_SOLID;
           const swap = f.u[1] !== 0;
           const open = (axis: [number, number, number], s: number) => (grid.opaque(i + axis[0] * s, k + axis[1] * s, j + axis[2] * s) ? 0 : 1);
-          const rim = swap
+          const rim = !painted ? null : swap
             ? [open(f.v, -1), open(f.v, 1), open(f.u, -1), open(f.u, 1)]
             : [open(f.u, -1), open(f.u, 1), open(f.v, -1), open(f.v, 1)];
           let turf: [number, number, number, number] = [0, 0, 0, 0];
-          if (cls === CELL_SOLID && f.n[1] === 0 && grid.kind(i, k + 1, j) === CELL_SOLID) {
+          if (painted && f.n[1] === 0 && grid.kind(i, k + 1, j) === CELL_SOLID) {
             const over = linearRGB(grid.col[grid.idx(i, k + 1, j)]);
             // Only where the turf's own side is exposed too, so nothing drips out of a buried seam.
             if (isTurf(over) && !isTurf([r, g, b]) && !grid.opaque(ni, nk + 1, nj)) turf = [...over, 1];
           }
           for (let c = 0; c < 4; c++) {
-            if (cls === CELL_SOLID) {
+            if (rim) {
               out.uv.push(swap ? CORNERS[c][1] : CORNERS[c][0], swap ? CORNERS[c][0] : CORNERS[c][1]);
               out.rim.push(...rim);
-              out.turf.push(...turf);
+              out.turf.push(unorm(turf[0]), unorm(turf[1]), unorm(turf[2]), unorm(turf[3]));
             }
             const a = CORNERS[c][0];
             const bb = CORNERS[c][1];
@@ -162,8 +189,8 @@ export function meshGrid(grid: VoxelGrid): MeshedGrid {
             const pz = j + (f.n[2] > 0 ? 1 : 0) + a * f.u[2] + bb * f.v[2];
             if (cls === CELL_WATER && py === k + 1) py = k + WATER_TOP;
             out.pos.push((px - half) * VOXEL, py * VOXEL, (pz - half) * VOXEL);
-            out.nor.push(f.n[0], f.n[1], f.n[2]);
-            out.col.push(r * ao[c], g * ao[c], b * ao[c]);
+            out.nor.push(f.n[0] * 127, f.n[1] * 127, f.n[2] * 127);
+            out.col.push(unorm(r * ao[c]), unorm(g * ao[c]), unorm(b * ao[c]));
             if (cls === CELL_GLOW) {
               out.centre.push((i + 0.5 - half) * VOXEL, (k + 0.5) * VOXEL, (j + 0.5 - half) * VOXEL);
               const ph = grid.phase[grid.idx(i, k, j)];
@@ -179,21 +206,14 @@ export function meshGrid(grid: VoxelGrid): MeshedGrid {
       }
     }
   }
-  return { solid: solid.build(false), glow: glow.build(true), water: water.build(false) };
+  if (!paint && staticBoxes) appendBoxes(solid, staticBoxes, true);
+  return { solid: solid.build(false, !!staticBoxes), glow: glow.build(true), water: water.build(false) };
 }
 
-/**
- * Merge many small boxes into ONE vertex-coloured geometry (flat normals). `extras` adds a per-box
- * `aSway` (vec2) attribute (used by the hanging vines).
- */
-export function boxesGeometry(boxes: readonly DecorBox[], extras?: readonly [number, number][]): THREE.BufferGeometry | null {
-  if (boxes.length === 0) return null;
-  const pos: number[] = [];
-  const nor: number[] = [];
-  const col: number[] = [];
+function appendBoxes(out: Builder, boxes: readonly DecorBox[], packed: boolean, extras?: readonly [number, number][]) {
+  const { pos, nor, col, idx } = out;
   const sway: number[] = [];
-  const idx: number[] = [];
-  let vc = 0;
+  let vc = out.vertexCount;
   boxes.forEach((bx, bi) => {
     const [r, g, b] = linearRGB(bx.c);
     const cos = Math.cos(bx.rotY ?? 0);
@@ -212,6 +232,11 @@ export function boxesGeometry(boxes: readonly DecorBox[], extras?: readonly [num
     };
     for (const f of FACES) {
       const n = xf(f.n[0], f.n[1], f.n[2]);
+      if (packed) {
+        // A top-down orbit cannot see downward-facing horizontal surfaces. No shadow pass uses this mesh.
+        if (n[1] < -0.99999) continue;
+        for (let i = 0; i < 3; i++) n[i] = Math.round(n[i] * 127);
+      }
       for (let c = 0; c < 4; c++) {
         const a = CORNERS[c][0] - 0.5;
         const bb = CORNERS[c][1] - 0.5;
@@ -221,13 +246,24 @@ export function boxesGeometry(boxes: readonly DecorBox[], extras?: readonly [num
         const q = xf(lx, ly, lz);
         pos.push(bx.p[0] + q[0], bx.p[1] + q[1], bx.p[2] + q[2]);
         nor.push(n[0], n[1], n[2]);
-        col.push(r, g, b);
+        if (packed) col.push(unorm(r), unorm(g), unorm(b));
+        else col.push(r, g, b);
         if (extras) sway.push(extras[bi][0], extras[bi][1]);
       }
       idx.push(vc, vc + 1, vc + 2, vc, vc + 2, vc + 3);
       vc += 4;
     }
   });
+  out.vertexCount = vc;
+  return sway;
+}
+
+/** Merge small boxes into one geometry. Vines and grass also supply per-box sway. */
+export function boxesGeometry(boxes: readonly DecorBox[], extras?: readonly [number, number][]): THREE.BufferGeometry | null {
+  if (boxes.length === 0) return null;
+  const out = new Builder();
+  const sway = appendBoxes(out, boxes, false, extras);
+  const { pos, nor, col, idx, vertexCount: vc } = out;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
   geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(nor), 3));

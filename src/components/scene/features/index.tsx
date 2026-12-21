@@ -1,3 +1,4 @@
+import { useQuality } from '../quality';
 import type { Feature } from '../voxel';
 import { Boo } from './Boo';
 import { LavaEmbers } from '../LavaEmbers';
@@ -17,6 +18,8 @@ import { ArcadeScreen, Pennant, seaFrom } from './Weatherwork';
  * renders it. To add a feature: add a member to the `Feature` union (`voxel.ts`), write a component here, add a case.
  */
 function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
+  const level = useQuality();
+  if (level < 2 && ['critters', 'smoke', 'embers'].includes(feature.kind)) return null;
   switch (feature.kind) {
     case 'mill':
       return <Mill pos={feature.pos} />;

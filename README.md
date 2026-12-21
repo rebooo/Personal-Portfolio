@@ -12,9 +12,16 @@ npm run dev        # http://localhost:5173
 npm run typecheck  # tsc -b
 npm run build      # type-check + production build into dist/
 npm run preview    # serve the production build locally
+npm run profile    # instrumented Chrome benchmark (needs a local Chrome install; see PERFORMANCE.md)
 ```
 
 Requires Node `^20.19` or `>=22.12` (a Vite 8 requirement).
+
+Pushes to `main` deploy the production build to [reboo.win](https://reboo.win) via GitHub Pages.
+
+### Performance
+
+The scene picks one of five adaptive quality tiers from hardware hints and sustained frame time, then caps internal resolution, shadows and optional effects on weaker devices. High-end desktops keep the full look. For measured before/after numbers, profiler usage and emulated-device limits, see [PERFORMANCE.md](PERFORMANCE.md). Scene contributors should read `quality.tsx`, `FigureBatches.tsx` and the performance bullets in [AGENTS.md](AGENTS.md).
 
 ## Add a chunk
 
@@ -159,5 +166,5 @@ Drop your PDF at `public/resume.pdf`. The starter data already points `links.res
 - **Lava**: the existing emissive mesh shades square pixels from red-orange to gold. The pattern flows slowly down cliff faces using the reduced-motion-aware scene clock, with a soft glow at the crater.
 - **Idle motion** (island bob, bridge / stepping-stone flex, debris tumble, birds, butterflies / fireflies, smoke, vine sway, water shimmer, floating book, lighthouse lamp, runner, keepers, ghosts, whale, petals, grass, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
 - `prefers-reduced-motion` is respected (live, no reload): no arrival, bob, auto-rotate, drift, pulses, embers, flicker, birds, butterflies, smoke, vine sway or water shimmer (everything stays visible, just still); camera moves snap and the time of day switches instantly. User-initiated orbit/zoom still works.
-- Rendering budget: grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more. The six-chunk world renders in ≈ 205 draw calls and ≈ 120k triangles including the shadow pass; about 50k of those triangles are the cloud sea (one call; roughly double when zoomed right out), and residents are most of the extra calls. Only the campfire, the standing lantern(s), the furnace and the beacon add real point lights (≤ 6 in the whole scene); extra lanterns, windows, braziers, rune plates and crystals are emissive voxels / boxes plus a cheap additive glow sprite, never lights – keep it that way.
+- **Rendering budget:** grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more on capable tiers, or folded into terrain on low tiers. `quality.tsx` picks a tier (resolution cap, shadows, particles, idle throttle). Animated figures batch through `FigureBatches.tsx`. Only the campfire, the standing lantern(s), the furnace and the beacon add real point lights (≤ 6 in the whole scene); extra lanterns, windows, braziers, rune plates and crystals are emissive voxels / boxes plus a cheap additive glow sprite, never lights – keep it that way. Measured draw calls and frame times: [PERFORMANCE.md](PERFORMANCE.md).
 - If WebGL is unavailable the app skips the canvas and opens the Projects list.

@@ -27,7 +27,7 @@ const material = (() => {
 })();
 
 /** Merge a chunk's strands into one geometry (each segment a ~0.18-wide box with a sway attribute). */
-export function vinesGeometry(strands: VineStrand[]): THREE.BufferGeometry | null {
+export function vineBoxes(strands: VineStrand[]) {
   const boxes: DecorBox[] = [];
   const extras: [number, number][] = [];
   strands.forEach((v, n) => {
@@ -38,6 +38,11 @@ export function vinesGeometry(strands: VineStrand[]): THREE.BufferGeometry | nul
       extras.push([v.phase, v.y]);
     }
   });
+  return { boxes, extras };
+}
+
+export function vinesGeometry(strands: VineStrand[]) {
+  const { boxes, extras } = vineBoxes(strands);
   return boxesGeometry(boxes, extras);
 }
 

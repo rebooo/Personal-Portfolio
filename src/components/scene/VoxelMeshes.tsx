@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { nightFactor } from '../../state/useWorldStore';
+import { useQuality } from './quality';
 import { motionScale, sceneTime } from './motion';
 
 /**
@@ -9,6 +10,7 @@ import { motionScale, sceneTime } from './motion';
  * Geometry comes pre-baked from the mesher with per-vertex colours.
  */
 
+const matte = new THREE.MeshLambertMaterial({ vertexColors: true });
 const decorMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 });
 
 /**
@@ -186,17 +188,28 @@ const waterMaterial = (() => {
   return m;
 })();
 
+function selectFaces(_renderer: THREE.WebGLRenderer, _scene: THREE.Scene, camera: THREE.Camera, geometry: THREE.BufferGeometry) {
+  const ranges = geometry.userData.ranges;
+  if (!ranges) return;
+  const e = camera.matrixWorld.elements;
+  const x = e[8], z = e[10];
+  const sector = Math.abs(x) < 0.025 || Math.abs(z) < 0.025 ? 0 : 1 + (x > 0 ? 2 : 0) + (z > 0 ? 1 : 0);
+  geometry.setDrawRange(ranges[sector].start, ranges[sector].count);
+}
+
 /** Opaque grid voxels of a chunk (face-culled, ambient-occluded): ONE draw call. */
 export function SolidMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
+  const material = useQuality() >= 3 ? solidMaterial : matte;
   return (
-    <mesh geometry={geometry} material={solidMaterial} castShadow receiveShadow frustumCulled={false} raycast={() => null} />
+    <mesh geometry={geometry} material={material} onBeforeRender={selectFaces} castShadow receiveShadow raycast={() => null} />
   );
 }
 
 /** Small lit boxes of a chunk (props, flowers, fences …), merged: ONE draw call. */
 export function DecorMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
+  const material = useQuality() >= 3 ? decorMaterial : matte;
   return (
-    <mesh geometry={geometry} material={decorMaterial} castShadow receiveShadow frustumCulled={false} raycast={() => null} />
+    <mesh geometry={geometry} material={material} castShadow receiveShadow raycast={() => null} />
   );
 }
 
@@ -207,7 +220,7 @@ export function GlowMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
     glowUniforms.uTime.value = sceneTime.current;
     glowUniforms.uAmp.value = PULSE_AMP * motionScale.current;
   });
-  return <mesh geometry={geometry} material={glowMaterial} frustumCulled={false} raycast={() => null} />;
+  return <mesh geometry={geometry} material={glowMaterial} raycast={() => null} />;
 }
 
 /** Emissive sub-voxel boxes of a chunk: ONE draw call. */
@@ -215,7 +228,7 @@ export function GlowDecorMesh({ geometry }: { geometry: THREE.BufferGeometry }) 
   useFrame(() => {
     glowDecorMaterial.color.setScalar(0.95 + 0.5 * nightFactor.current);
   });
-  return <mesh geometry={geometry} material={glowDecorMaterial} frustumCulled={false} raycast={() => null} />;
+  return <mesh geometry={geometry} material={glowDecorMaterial} raycast={() => null} />;
 }
 
 /** Translucent water voxels of a chunk: ONE draw call. */
@@ -223,7 +236,7 @@ export function WaterMesh({ geometry }: { geometry: THREE.BufferGeometry }) {
   useFrame(() => {
     waterUniforms.uTime.value = sceneTime.current;
   });
-  return <mesh geometry={geometry} material={waterMaterial} frustumCulled={false} raycast={() => null} renderOrder={1} />;
+  return <mesh geometry={geometry} material={waterMaterial} raycast={() => null} renderOrder={1} />;
 }
 
 /** Dispose geometries when the owning chunk unmounts. */

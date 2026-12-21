@@ -324,7 +324,13 @@ export function Bridges() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [links]);
 
-  useFrame(update);
+  // Bridge motion is sub-pixel on most frames. Refresh the transforms at most 30 times per second.
+  const lastUpdate = useRef(-Infinity);
+  useFrame(({ clock }) => {
+    if (clock.elapsedTime - lastUpdate.current < 1 / 30 - 0.001) return;
+    lastUpdate.current = clock.elapsedTime;
+    update();
+  });
 
   if (links.length === 0) return null;
   return (

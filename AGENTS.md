@@ -8,6 +8,9 @@ Read this at the start of every task. Before finishing, record every change in [
 - Side Quests opens the personal arcade island. Extend its `sections` in the same JSON file for new records or interests. Detached islands leave neighbouring terrain intact.
 - The React/TypeScript app keeps the Three.js world in `src/components/scene/`, the HUD and drawers in `src/components/ui/`, and shared state in `src/state/useWorldStore.ts`. Preserve reduced motion and the Projects fallback for visitors without WebGL.
 - Run `npm run dev` locally and `npm run build` to type-check and produce `dist/`. Pushes to `main` deploy to `reboo.win` through GitHub Pages.
+- `quality.tsx` owns the five render tiers and manually advances Fiber in seconds. Store changes and input wake the scene. Async visuals that finish loading while asleep should dispatch `map-loaded`. The DOM stays at native resolution.
+- `FigureBatches.tsx` collects `PieceMesh` poses after world matrices update. Use `Part` for new articulated figures and keep custom unbatched shaders separate.
+- Run `npm run profile` with local Chrome for instrumented production measurements. See [PERFORMANCE.md](PERFORMANCE.md) for settings, results and hardware limitations.
 - The owner's voxel character (`src/components/scene/features/Resident.tsx`) lives on the chunk with `"avatar": true`, builds its own walk grid from the island voxels, and publishes its pose (`residentPose`) so `CameraRig` can follow it while that island is selected.
 - Sky Post and Above the Weather (both built on `experiment/astra-creative-direction`) are merged into `main` and live. Sky Post’s 3.8-unit island gaps, stepped elevations and short idle orbit supersede the original framing notes in the README.
 - `MapPins.tsx` projects the buttons from `ControlsHint.tsx` after each tile publishes its offset. New chunks use their title and biome stamp by default. Keep the drawer breakpoints in `src/atlas.css` and `CameraRig.tsx` aligned.

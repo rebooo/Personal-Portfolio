@@ -33,11 +33,14 @@ const floraMaterial = (() => {
   return m;
 })();
 
-export function Flora({ geometry }: { geometry: THREE.BufferGeometry }) {
+export function useWind() {
   useFrame(() => {
     wind.uTime.value = sceneTime.current;
     wind.uMotion.value = motionScale.current;
   });
+}
+
+export function Flora({ geometry }: { geometry: THREE.BufferGeometry }) {
   return <mesh geometry={geometry} material={floraMaterial} receiveShadow frustumCulled={false} raycast={() => null} />;
 }
 
@@ -141,7 +144,6 @@ export function ArcadeScreen({ pos }: { pos: Vec3 }) {
     [],
   );
   useFrame(() => {
-    wind.uTime.value = sceneTime.current;
     material.uniforms.uNight.value = nightFactor.current;
   });
   return (

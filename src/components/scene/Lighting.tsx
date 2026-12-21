@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { worldBox } from '../../data/loadChunks';
 import { advanceDaylight, daylight } from './daylight';
 import { MAX_DT } from './motion';
+import { tiers, useQuality } from './quality';
 import { skyLayers } from './skyLayers';
 
 /**
@@ -13,14 +14,16 @@ import { skyLayers } from './skyLayers';
  */
 export function Lighting() {
   const scene = useThree((s) => s.scene);
-  const size = useThree((s) => s.size);
+  const gl = useThree((s) => s.gl);
+  const tier = tiers[useQuality()];
+  const lastShadow = useRef(-Infinity);
   const sun = useRef<THREE.DirectionalLight>(null);
   const rim = useRef<THREE.DirectionalLight>(null);
   const hemi = useRef<THREE.HemisphereLight>(null);
 
   // Covers every island plus the water-line around them, so long evening shadows land on the clouds.
   const radius = useMemo(() => Math.hypot(worldBox.width, worldBox.depth) / 2 + 5, []);
-  const mapSize = Math.min(size.width, size.height) < 600 ? 2048 : 4096;
+  const mapSize = Math.min(tier.shadow, gl.capabilities.maxTextureSize);
   const layers = skyLayers();
   const centreY = (layers.top + layers.sea) / 2;
 
@@ -29,6 +32,8 @@ export function Lighting() {
     if (!l) return;
     l.target.position.set(worldBox.cx, centreY, worldBox.cz);
     scene.add(l.target);
+    gl.shadowMap.autoUpdate = false;
+    lastShadow.current = -Infinity;
     const c = l.shadow.camera;
     c.left = c.bottom = -radius;
     c.right = c.top = radius;
@@ -37,12 +42,20 @@ export function Lighting() {
     c.updateProjectionMatrix();
     return () => {
       scene.remove(l.target);
+      l.shadow.dispose();
+      gl.shadowMap.autoUpdate = true;
     };
-  }, [scene, radius, centreY, mapSize]);
+  }, [scene, radius, centreY, mapSize, gl]);
 
   // Before everything else that reads the palette this frame.
-  useFrame((_, dt) => {
+  useFrame(({ clock }, dt) => {
+    const previousTime = daylight.time;
     advanceDaylight(Math.min(dt, MAX_DT));
+    // Rotating the camera has no effect on a world-space sun shadow.
+    if (mapSize && (previousTime !== daylight.time || clock.elapsedTime - lastShadow.current >= 1 / tier.shadowHz)) {
+      gl.shadowMap.needsUpdate = true;
+      lastShadow.current = clock.elapsedTime;
+    }
     const d = daylight;
     if (sun.current) {
       sun.current.color.copy(d.sun);
@@ -68,7 +81,7 @@ export function Lighting() {
       <directionalLight
         key={mapSize}
         ref={sun}
-        castShadow
+        castShadow={mapSize > 0}
         shadow-mapSize={[mapSize, mapSize]}
         shadow-bias={-0.0005}
         shadow-normalBias={0.035}

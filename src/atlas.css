@@ -191,8 +191,10 @@ button, a { cursor: pointer; }
 .dispatch .icon-button { height: auto; }
 
 /* ── Boo ── */
-.boo-layer { position: fixed; inset: 0; pointer-events: none; z-index: 21; }
-.boo-layer button { position: absolute; top: 0; left: 0; visibility: hidden; pointer-events: auto; }
+/* At rest a ghost can stay behind a pin indefinitely. Keep the visible control clickable. */
+.boo-layer { position: absolute; inset: 0; pointer-events: none; }
+.boo-says, .boo-finale { z-index: 21; }
+.boo-layer button { position: absolute; z-index: 9; top: 0; left: 0; visibility: hidden; pointer-events: auto; }
 .boo-says { position: absolute; padding: 9px 14px; background: #fffdf6; color: var(--ink); font: 700 16px/1.2 var(--font-pixel); white-space: nowrap; box-shadow: 0 -3px var(--ink), 0 3px var(--ink), -3px 0 var(--ink), 3px 0 var(--ink); }
 .boo-says::after { content: ''; position: absolute; left: 50%; top: calc(100% + 3px); width: 3px; height: 9px; background: var(--ink); }
 .boo-finale { --edge: 7px; position: absolute; left: 50%; bottom: 96px; translate: -50%; width: min(430px, 88vw); padding: 24px 26px 20px; text-align: center; }

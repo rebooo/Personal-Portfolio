@@ -19,22 +19,38 @@ import { PostBalloon } from './PostBalloon';
 import { Runner } from './Runner';
 import { Sky } from './Sky';
 import { Whale } from './Whale';
+import { useWind } from './features/Weatherwork';
+import { FigureBatches } from './FigureBatches';
+import { deviceTier, FrameDriver, resolution, useQuality, type Graphics } from './quality';
+
+function Particles() {
+  const level = useQuality();
+  if (level < 2) return null;
+  return (
+    <>
+      <Petals />
+      <AmbientMotes />
+      <Debris />
+    </>
+  );
+}
 
 /** Mounted inside the Canvas: drives the shared idle-motion clocks. */
 function MotionDriver() {
   useMotionDriver();
+  useWind();
   return null;
 }
 
 /** Lifts the curtain once the renderer is past its shader compiling: a few smooth frames, or enough of any kind. */
 function Curtain() {
-  const count = useRef({ smooth: 0, all: 0 });
+  const count = useRef({ smooth: 0, all: 0, start: 0 });
   useFrame((_, dt) => {
     const c = count.current;
     if (c.all > 40) return;
-    c.all++;
+    if (c.all++ === 0) c.start = performance.now();
     c.smooth = dt < 0.05 ? c.smooth + 1 : 0;
-    if (c.smooth >= 4 || c.all === 40) {
+    if (c.smooth >= 4 || c.all === 40 || performance.now() - c.start >= 1200) {
       c.all = 99;
       useWorldStore.getState().setSceneReady(true);
     }
@@ -42,7 +58,8 @@ function Curtain() {
   return null;
 }
 
-export default function WorldCanvas() {
+export default function WorldCanvas({ graphics }: { graphics: Graphics }) {
+  const ceiling = useMemo(() => deviceTier(graphics), [graphics]);
   const select = useWorldStore((s) => s.select);
 
   // Load-in order: closest to the origin first.
@@ -57,33 +74,36 @@ export default function WorldCanvas() {
     <Canvas
       // 'percentage' = PCFShadowMap (PCFSoftShadowMap was removed in recent three.js)
       flat
-      shadows="percentage"
-      dpr={[1, 1.75]}
+      shadows={ceiling >= 2 ? 'percentage' : false}
+      frameloop="never"
+      dpr={resolution(ceiling, window.innerWidth, window.innerHeight)}
       // stencil: the owner's see-through outline (features/Resident.tsx) masks itself out of his body.
-      gl={{ antialias: true, stencil: true, toneMapping: THREE.LinearToneMapping }}
+      gl={{ antialias: ceiling === 4, stencil: true, toneMapping: THREE.LinearToneMapping }}
       onPointerMissed={() => select(null)}
       aria-label="Interactive 3D map of portfolio islands"
     >
-      {import.meta.env.DEV && <DevProbe />}
-      <MotionDriver />
-      <Curtain />
-      <Lighting />
-      <Sky />
-      <CameraRig />
-      {chunks.map((c) => (
-        <ChunkTile key={c.id} chunk={c} index={order.get(c.id) ?? 0} />
-      ))}
-      <MapPins />
-      <Bridges />
-      <CloudSea />
-      <PostBalloon />
-      <Runner />
-      <Whale />
-      <Petals />
-      <SkyLanterns />
-      <Birds />
-      <AmbientMotes />
-      <Debris />
+      <FrameDriver ceiling={ceiling}>
+        <FigureBatches>
+          {import.meta.env.DEV && <DevProbe />}
+          <MotionDriver />
+          <Curtain />
+          <Lighting />
+          <Sky />
+          <CameraRig />
+          {chunks.map((c) => (
+            <ChunkTile key={c.id} chunk={c} index={order.get(c.id) ?? 0} />
+          ))}
+          <MapPins />
+          <Bridges />
+          <CloudSea />
+          <PostBalloon />
+          <Runner />
+          <Whale />
+          <Particles />
+          <SkyLanterns />
+          <Birds />
+        </FigureBatches>
+      </FrameDriver>
     </Canvas>
   );
 }
