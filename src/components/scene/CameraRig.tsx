@@ -99,7 +99,7 @@ const MAX_FACTOR = 4.5; // chunks are bigger and carry fine detail: allow a clos
  */
 export const cameraFit = { current: 1 };
 
-const AUTO_ROTATE_SPEED = 0.085; // OrbitControls units (2π/60 rad/s per unit at 60 fps) ≈ 0.5°/s
+const AUTO_ROTATE_SPEED = 0.05; // OrbitControls units (2π/60 rad/s per unit at 60 fps) ≈ 0.3°/s
 const AUTO_RAMP_S = 0.6; // ramp to / from standstill
 const AUTO_RESUME_MS = 4000; // idle time after the last user interaction before drifting again
 

@@ -57,11 +57,11 @@ export function PostBalloon() {
     const t = sceneTime.current;
     const ratio = camera.zoom / cameraFit.current;
     const small = size.width / size.height < 1.18;
-    const x = (small ? -0.75 : -0.76) + 0.045 * Math.sin(t * 0.083) - 0.08 * camera.matrixWorld.elements[8];
+    const x = (small ? -0.75 : -0.76) + 0.045 * Math.sin(t * 0.083);
     const y = (small ? 0.53 : 0.32) + 0.035 * Math.sin(t * 0.41);
     const k = 1 - smoothstep01((ratio - 1.02) / 0.4);
     balloon.visible = k > 0 && size.height > (small ? 710 : 520);
-    balloon.position.set(x, y, -0.36).unproject(camera);
+    balloon.position.set(x, y, -0.6).unproject(camera);
     balloon.quaternion.copy(camera.quaternion);
     balloon.rotateY(0.32 + Math.sin(t * 0.24) * 0.18);
     balloon.rotateX(0.13);

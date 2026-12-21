@@ -6,7 +6,7 @@ Local experiment "Above the Weather" on `experiment/astra-creative-direction` (n
 
 - Replaced the separate cloud bands with a rolling voxel cloud sea that catches the islands' shadows and hides their roots.
 - Added a continuous time of day (dawn, midday, golden hour, sunset, night) with one matching sun, sky, cloud and lamp palette; the site opens at golden hour.
-- Repainted the sky as two wrapping strips that slide past as the view turns.
+- Repainted the sky as two wrapping strips of distant cloud.
 - Swapped the Summit and Workshop cells and re-stepped the elevations so the tallest landmarks stand at the back.
 - Painted voxel surfaces with pixel grain, lit edges and overhanging turf, and grouped ground colours into soft patches.
 - Rebuilt the Beacon as a lighthouse with a turning lamp and a pelican postmaster.
@@ -18,6 +18,7 @@ Local experiment "Above the Weather" on `experiment/astra-creative-direction` (n
 - Added an arrival: islands surface through the clouds as the camera settles.
 - Redesigned the interface as hour-tinted boards and airmail letters with stamps and postmarks, and replaced the day/night button with a draggable sun dial.
 - Fixed Map and Reset view freezing the camera after the view had been turned.
+- Made turning the view comfortable: the sky, sun and far clouds hold still, the cloud sea turns as one solid piece with the islands and dissolves into mist, and clouds drift and the idle sway are slower.
 - Kept the pond, arch, pines and cacti from blocking the opening view of each island.
 
 ## 2026-12-16

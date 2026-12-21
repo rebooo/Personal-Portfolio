@@ -7,6 +7,7 @@ import { seaGuest } from './CloudSea';
 import { daylight } from './daylight';
 import { boxesGeometry, cubeCloudGeometry } from './mesher';
 import { motionScale, sceneTime, smoothstep01 } from './motion';
+import { AIR, airUniforms, horizon } from './Sky';
 import { SEA_LEVEL } from './skyLayers';
 import type { DecorBox, Vec3 } from './voxel';
 
@@ -70,11 +71,27 @@ function whaleBoxes() {
 }
 
 const bend = { uBeat: { value: 0 }, uFlex: { value: 1 } };
+/** How deep in the far mist it is swimming: 0 clear, 1 gone. One value for the whole animal, so it fades as a body. */
+const veil = { uVeil: { value: 0 }, uScreen: { value: 1 }, ...airUniforms };
+const VEIL = /* glsl */ `
+${AIR}
+uniform float uVeil, uScreen;
+// It thins out brush-stroke by brush-stroke, so whatever is behind it (the sun, even) shows through.
+vec3 veiled(vec3 c) {
+  vec2 px = brush(gl_FragCoord.xy / uScreen / vec2(aspect, 1.));
+  if (hash(px + 7.) < uVeil) discard;
+  return mix(c, air(px), uVeil * .6);
+}`;
 
 /** The spine flexes: a slow beat that grows towards the flukes, and fins that row with it. */
-function swimming(m: THREE.Material) {
+function swimming<M extends THREE.Material>(m: M): M {
   m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, bend);
+    Object.assign(shader.uniforms, bend, veil);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>
+${VEIL}`)
+      .replace('#include <opaque_fragment>', `outgoingLight = veiled(outgoingLight);
+#include <opaque_fragment>`);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uBeat, uFlex;')
       .replace(
@@ -90,18 +107,19 @@ function swimming(m: THREE.Material) {
 }
 
 const SPRAY = 44;
+const _at = new THREE.Vector3();
 
 export function Whale() {
   const root = useRef<THREE.Group>(null);
   const spray = useRef<THREE.Mesh>(null);
   const { body, lamp } = useMemo(whaleBoxes, []);
   const skin = useMemo(() => swimming(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0 })), []);
-  const glass = useMemo(() => new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }), []);
+  const glass = useMemo(() => swimming(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })), []);
   const drops = useMemo(() => cubeCloudGeometry(SPRAY, (n) => [n / SPRAY, (n * 0.618) % 1, (n * 0.7548) % 1, (n * 0.5698) % 1]), []);
   const sprayMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
-        uniforms: { uAge: { value: 9 }, uLit: { value: null }, uShade: { value: null } },
+        uniforms: { ...veil, uAge: { value: 9 }, uLit: { value: null }, uShade: { value: null } },
         vertexShader: /* glsl */ `
           attribute vec4 aRnd; uniform float uAge; varying float vLight;
           void main() {
@@ -114,9 +132,10 @@ export function Whale() {
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position * s + p, 1.);
           }`,
         fragmentShader: /* glsl */ `
+          ${VEIL}
           uniform vec3 uLit, uShade; varying float vLight;
           void main() {
-            gl_FragColor = vec4(mix(uShade, uLit, vLight), 1.);
+            gl_FragColor = vec4(veiled(mix(uShade, uLit, vLight)), 1.);
             #include <colorspace_fragment>
           }`,
       }),
@@ -133,7 +152,7 @@ export function Whale() {
   const orbit = useMemo(() => ({ rx: worldBox.width / 2 + 6.2, rz: worldBox.depth / 2 + 6.6 }), []);
   const last = useRef({ under: true, splashAt: -99 });
 
-  useFrame(() => {
+  useFrame(({ camera, gl }) => {
     const g = root.current;
     const sp = spray.current;
     if (!g || !sp) return;
@@ -149,8 +168,8 @@ export function Whale() {
 
     // First appearance a few seconds after arrival, then every half minute or so.
     const into = ((t + EVERY - 6.5) % EVERY) / BREACH;
-    const up = into < 1 ? Math.sin(Math.PI * into) : 0;
-    const depth = -2.9 + up * HEIGHT;
+    const rise = into < 1 ? Math.sin(Math.PI * into) : 0;
+    const depth = -2.9 + rise * HEIGHT;
     g.position.set(x, SEA_LEVEL + (still ? 0.5 : depth), z);
     const pitch = into < 1 && !still ? Math.cos(Math.PI * into) * 0.78 : 0;
     g.rotation.set(-pitch, Math.atan2(vx, vz), into < 1 ? 0.16 * Math.sin(Math.PI * 2 * into) : 0.04 * Math.sin(t * 0.7), 'YXZ');
@@ -158,8 +177,16 @@ export function Whale() {
     bend.uFlex.value = still ? 0 : 1;
     glass.color.setScalar(0.9 + 0.55 * nightFactor.current);
 
+    _at.set(x, SEA_LEVEL, z).project(camera);
+    const up = _at.y * 0.5 + 0.5;
+    veil.uVeil.value = smoothstep01((up - horizon.value + 0.17) / 0.17);
+    veil.uScreen.value = gl.domElement.height;
+    sprayMat.uniforms.uVeil.value = veil.uVeil.value;
+    sprayMat.uniforms.uScreen.value = veil.uScreen.value;
+    g.visible = veil.uVeil.value < 0.995;
+
     // The sea lifts over its back while it cruises, and closes again behind it.
-    seaGuest.set(x, z, 3.2, still ? 0 : 1.7 * (1 - smoothstep01(up * 3)));
+    seaGuest.set(x, z, 3.2, still ? 0 : 1.7 * (1 - smoothstep01(rise * 3)));
 
     const under = depth < -0.35;
     if (under !== last.current.under && !still) {
@@ -167,7 +194,7 @@ export function Whale() {
       sp.position.set(x, SEA_LEVEL + 0.2, z);
     }
     const age = t - last.current.splashAt;
-    sp.visible = age < 2.4;
+    sp.visible = age < 2.4 && g.visible;
     sprayMat.uniforms.uAge.value = age;
     sprayMat.uniforms.uLit.value = daylight.lit;
     sprayMat.uniforms.uShade.value = daylight.shade;

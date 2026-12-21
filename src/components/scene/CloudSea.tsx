@@ -5,7 +5,7 @@ import { daylight } from './daylight';
 import { allLayouts } from './layout';
 import { sceneTime } from './motion';
 import { skyLayers } from './skyLayers';
-import { horizon } from './Sky';
+import { AIR, airUniforms } from './Sky';
 import { mulberry32 } from './voxel';
 
 /** Edge of one cloud block (world units): bigger than an island voxel, so the sea reads as softer stuff than land. */
@@ -88,8 +88,8 @@ const F = (n: number) => n.toFixed(3);
 /**
  * The sea of clouds the archipelago is moored in: one instanced field of blocks whose heights roll across a wrapping
  * noise map. It is real geometry, so it takes the islands' long shadows, hides their roots and gives every view a
- * middle distance. The field follows the camera in whole blocks and breaks into drifting floes as it nears the painted
- * horizon. Colour comes from the shared daylight inks: lit where the key light lands, shaded where it does not.
+ * middle distance. The field follows the camera in whole blocks and turns with the islands as one solid piece; towards
+ * the horizon it dissolves, pixel by pixel, into the same air the sky is painted with. Colour comes from the shared daylight inks: lit where the key light lands, shaded where it does not.
  */
 export function CloudSea() {
   const mesh = useRef<THREE.InstancedMesh>(null);
@@ -105,14 +105,14 @@ export function CloudSea() {
     () => ({
       uHeights: { value: billows() },
       uTime: { value: 0 },
-      uHorizon: horizon,
+      ...airUniforms,
+      uScreen: { value: 1 },
       uOrigin: { value: new THREE.Vector2() },
       uSpan: { value: 100 },
       uLit: { value: daylight.lit },
       uShade: { value: daylight.shade },
       uDeep: { value: daylight.deep },
       uGlow: { value: daylight.glow },
-      uFar: { value: daylight.low },
       uKey: { value: 1 },
       uTop: { value: 1 },
       uSun: { value: daylight.dir },
@@ -131,11 +131,11 @@ export function CloudSea() {
           '#include <common>',
           /* glsl */ `#include <common>
           uniform sampler2D uHeights;
-          uniform float uTime, uSpan, uHorizon;
+          uniform float uTime, uSpan, HOR;
           uniform vec2 uOrigin;
           uniform vec3 uSun;
           uniform vec4 uMounds[${MOUNDS}];
-          varying float vRise, vHollow, vFar, vShut, vTop;
+          varying float vRise, vHollow, vShut, vTop;
           // Two drifting layers of billows; whichever stands taller is the surface. The mounds under it are smooth and
           // wide, so one evaluation per block (heap) is shared by its neighbours.
           float heap(vec2 c) {
@@ -149,8 +149,8 @@ export function CloudSea() {
           }
           float roll(vec2 c) {
             c *= ${F(CELL)};
-            float a = texture2D(uHeights, (c + vec2(uTime * .34, -uTime * .22)) / ${F(PATCH)}).r;
-            float b = texture2D(uHeights, (c.yx + vec2(31. - uTime * .13, 57. + uTime * .2)) / ${F(PATCH)}).r;
+            float a = texture2D(uHeights, (c + vec2(uTime * .15, -uTime * .09)) / ${F(PATCH)}).r;
+            float b = texture2D(uHeights, (c.yx + vec2(31. - uTime * .06, 57. + uTime * .09)) / ${F(PATCH)}).r;
             return max(a, b * .86) * ${F(CREST)} - 1.9;
           }
           // Terraces that ease from one step to the next instead of popping.
@@ -184,27 +184,25 @@ export function CloudSea() {
           vec4 clip = projectionMatrix * viewMatrix * vec4(cell.x * ${F(CELL)}, ${F(level)}, cell.y * ${F(CELL)}, 1.);
           float up = clip.y * .5 + .5;
           float h = terrace(raw);
-          // Towards the horizon the sea thins into floes, then into nothing.
-          float thin = smoothstep(uHorizon - 0.12, uHorizon + 0.05, up);
-          float keep = smoothstep(.0, .5, raw + 2.7 - thin * 5.2);
           vRise = raw;
           vHollow = clamp(((e + w + n + so) * .25 - raw) * 1.4, 0., 1.);
           // Billows shade the ones behind them: look a little way towards the light for anything taller.
           vec2 towards = normalize(uSun.xz);
           float climb = uSun.y / max(.05, length(uSun.xz)) * ${F(CELL)};
           vShut = max(clamp((roll(cell + towards * 2.) + mound - raw - 2. * climb) * 1.3, 0., 1.), clamp((roll(cell + towards * 4.) + mound - raw - 4. * climb) * 1.3, 0., 1.));
-          vFar = smoothstep(uHorizon - 0.42, uHorizon + 0.02, up);
-          vec3 transformed = position * vec3(mirror.x, 1., mirror.y) * vec3(${F(CELL)} * keep, mix(.3, 5., keep * keep), ${F(CELL)} * keep);
+          vec3 transformed = position * vec3(mirror.x, 1., mirror.y) * vec3(${F(CELL)}, 5., ${F(CELL)});
           transformed += vec3(cell.x * ${F(CELL)}, h, cell.y * ${F(CELL)});
-          if (keep < .3) transformed = vec3(0., -500., 0.);`,
+          // Past the far side of the mist nothing can be seen, so nothing is drawn.
+          if (up > HOR + .2) transformed = vec3(0., -500., 0.);`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
           /* glsl */ `#include <common>
-          uniform vec3 uLit, uShade, uDeep, uGlow, uFar;
-          uniform float uKey, uTop;
-          varying float vRise, vHollow, vFar, vShut, vTop;`,
+          ${AIR}
+          uniform vec3 uLit, uShade, uDeep, uGlow;
+          uniform float uKey, uTop, uScreen;
+          varying float vRise, vHollow, vShut, vTop;`,
         )
         // Mirrored faces keep the normal they were given.
         .replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0;\nvec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;')
@@ -221,7 +219,12 @@ export function CloudSea() {
           body = mix(body, uDeep, vHollow * .45 + (vTop < .5 ? .16 : 0.));
           vec3 ink = mix(body, uLit, sunny * mix(.3, 1., lift));
           ink += uGlow * smoothstep(1.3, 2.4, key) * .16 * (1. - vShut);
-          outgoingLight = mix(ink, mix(uFar, uLit, sunny * .8), vFar * .5);
+          // The far sea goes soft and pale, then becomes the air itself. The mist hangs still on screen while the clouds
+          // turn beneath it, so nothing ever shrinks, pops or shows an edge.
+          vec2 at = gl_FragCoord.xy / uScreen / vec2(aspect, 1.);
+          if (at.y > HOR + .07) discard;   // all air from here up: leave the real sky, sun and far clouds alone
+          float mist = smoothstep(HOR - .26, HOR + .07, at.y);
+          outgoingLight = mix(ink, air(brush(at)), mist * mist * (3. - 2. * mist));
           #include <opaque_fragment>`,
         );
     };
@@ -246,7 +249,8 @@ export function CloudSea() {
     m.instanceMatrix.needsUpdate = true;
   }, [span]);
 
-  useFrame(({ camera }) => {
+  useFrame(({ camera, gl }) => {
+    uniforms.uScreen.value = gl.domElement.height;
     // Where the middle of the screen meets the sea.
     const e = camera.matrixWorld.elements;
     const k = (camera.position.y - level) / Math.max(0.2, e[9]);
