@@ -103,30 +103,76 @@ function SmithEyes({ eyes }: { eyes: React.RefObject<THREE.Mesh | null> }) {
 
 // ── The player: one more try ─────────────────────────────────────────────────────────────────────────────────
 
+const SIZE = 1.45;
+/** Heights above the stage, matched to the cabinet in `biomes/arcade.ts`: its counter top is at 0.89. */
+const HIP = 0.66;
+const COUNTER = 0.89;
+/** The player sits facing +z; the controls are this far in front, one hand to each side. */
+const REACH = 0.27;
+
+/** On a stool, one hand on the stick and one on the buttons, and both of them really move. */
 function Player() {
   const rig = useRef<Rig>(emptyRig());
-  const parts = useParts(() =>
-    personParts({ skin: 0xc98f66, hair: 0x5a2f4a, top: 0x7a5bd0, trim: 0x5a3fa8, legs: 0x3a4a78, shoes: 0xf6ead2,
+  const stick = useRef<THREE.Group>(null);
+  const pads = useRef<(THREE.Mesh | null)[]>([]);
+  const parts = useParts(() => ({
+    ...personParts({ skin: 0xc98f66, hair: 0x5a2f4a, top: 0x7a5bd0, trim: 0x5a3fa8, legs: 0x3a4a78, shoes: 0xf6ead2,
       onHead: [b([0.115, 0.11, 0], [0.035, 0.09, 0.09], 0xffc64d), b([-0.115, 0.11, 0], [0.035, 0.09, 0.09], 0xffc64d), b([0, 0.222, 0], [0.25, 0.028, 0.045], 0xffc64d)],
-      onTorso: [b([0, 0.36, -0.085], [0.15, 0.17, 0.06], 0xff7a5c), b([0, 0.33, -0.12], [0.1, 0.07, 0.02], 0xffc64d)] }));
+      onTorso: [b([0, 0.36, -0.085], [0.15, 0.17, 0.06], 0xff7a5c), b([0, 0.33, -0.12], [0.1, 0.07, 0.02], 0xffc64d)] }),
+    // Sitting: thigh forward, shin down to the foot ring.
+    leg: [b([0, 0, 0.06], [0.085, 0.09, 0.19], 0x3a4a78), b([0, -0.1, 0.125], [0.08, 0.16, 0.075], 0x3a4a78), b([0, -0.195, 0.14], [0.09, 0.045, 0.12], 0xf6ead2)],
+    stool: [
+      b([0, 0.02, 0], [0.4, 0.04, 0.4], 0x3c335c), b([0, 0.28, 0], [0.08, 0.5, 0.08], 0x8d93a8),
+      b([0, 0.26, 0.15], [0.34, 0.035, 0.035], 0x8d93a8), b([0, 0.26, -0.15], [0.34, 0.035, 0.035], 0x8d93a8), b([0.155, 0.26, 0], [0.035, 0.035, 0.3], 0x8d93a8), b([-0.155, 0.26, 0], [0.035, 0.035, 0.3], 0x8d93a8),
+      b([0, 0.525, 0], [0.36, 0.035, 0.36], 0xffc64d), b([0, 0.565, 0], [0.38, 0.055, 0.38], 0xf14a61),
+    ],
+    stick: [b([0, 0.06, 0], [0.05, 0.13, 0.05], INK), b([0, 0.15, 0], 0.11, 0xffc64d)],
+  }));
   useFrame(() => {
     const r = rig.current;
-    if (!r.body || !r.armR || !r.armL || !r.head) return;
+    if (!r.body || !r.armR || !r.armL || !r.head || !stick.current) return;
     const ms = motionScale.current;
     const t = sceneTime.current;
     const loop = t % 11;
     const win = ms * smoothstep01((loop - 8.6) / 0.25) * (1 - smoothstep01((loop - 10.4) / 0.3));
-    const mash = (1 - win) * ms;
-    r.armL.rotation.x = -1.15 - win * 1.75 + mash * 0.08 * Math.sin(t * 9);
-    r.armR.rotation.x = -1.15 - win * 1.75 + mash * 0.12 * Math.sin(t * 17);
-    r.armL.rotation.z = -0.16 + win * 0.4;
-    r.armR.rotation.z = 0.16 - win * 0.4;
-    r.body.position.y = win * Math.abs(Math.sin(t * 8)) * 0.14;
-    r.body.rotation.z = mash * 0.06 * Math.sin(t * 1.4) + mash * 0.03 * Math.sin(t * 5.1);
-    r.body.rotation.x = 0.06 * mash;
-    r.head.rotation.z = -r.body.rotation.z * 1.4;
+    const play = (1 - win) * ms;
+    // The stick is thrown from side to side in quick, held flicks; the left hand goes with it.
+    const throwX = play * Math.tanh(3 * Math.sin(t * 2.7 + Math.sin(t * 1.3))) * 0.32;
+    stick.current.rotation.z = -throwX;
+    r.armL.rotation.x = -1.6 - win * 1.35;
+    r.armL.rotation.z = 0.4 + throwX * 0.45 - win * 0.1;
+    // The right hand drums on two buttons in bursts.
+    const burst = smoothstep01(Math.sin(t * 1.9) * 2 + 1.2);
+    const tap = play * burst * Math.max(0, Math.sin(t * 19));
+    const which = Math.sin(t * 3.1) > 0 ? 1 : 0;
+    r.armR.rotation.x = -1.52 + tap * 0.16 - win * 1.43;
+    r.armR.rotation.z = -0.2 - play * which * 0.22;
+    pads.current.forEach((m, i) => {
+      if (m) m.position.y = COUNTER + 0.022 - (i === which ? tap * 0.022 : 0);
+    });
+    r.body.position.y = win * Math.abs(Math.sin(t * 8)) * 0.07;
+    r.body.rotation.z = throwX * 0.22;
+    r.body.rotation.x = 0.05 * play;
+    r.head.rotation.z = -throwX * 0.3;
+    r.head.rotation.x = 0.08 * play - win * 0.25;
+    if (r.legL && r.legR) {
+      r.legL.rotation.x = -win * 0.5 * Math.abs(Math.sin(t * 8));
+      r.legR.rotation.x = -win * 0.5 * Math.abs(Math.cos(t * 8));
+    }
   });
-  return <Person rig={rig} parts={parts} />;
+  return (
+    <>
+      <Part geometry={parts.stool} />
+      <group position={[0, HIP - 0.22 * SIZE, 0]} scale={SIZE}><Person rig={rig} parts={parts} /></group>
+      <group ref={stick} position={[0.32, COUNTER, REACH]}><Part geometry={parts.stick} /></group>
+      {[-0.24, -0.38].map((x, i) => (
+        <mesh key={x} ref={(m) => { pads.current[i] = m; }} position={[x, COUNTER + 0.022, REACH]} raycast={() => null}>
+          <boxGeometry args={[0.11, 0.05, 0.11]} />
+          <meshBasicMaterial color={i ? '#69e0d8' : '#ffbc69'} toneMapped={false} />
+        </mesh>
+      ))}
+    </>
+  );
 }
 
 // ── The cat: mostly asleep ───────────────────────────────────────────────────────────────────────────────────

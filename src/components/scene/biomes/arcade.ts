@@ -23,13 +23,11 @@ export const arcade: BiomeSpec = {
     c.box([x, y + 1.46, z - 0.15], [1.23, 1.04, 0.66], red);
     c.box([x, y + 1.48, z + 0.2], [1.01, 0.7, 0.08], ink);
     c.features.push({ kind: 'screen', pos: [x, y + 1.48, z + 0.27] });
-    c.features.push({ kind: 'keeper', who: 'player', pos: [x + 0.05, y + 0.2, z + 0.93], yaw: Math.PI });
+    c.features.push({ kind: 'keeper', who: 'player', pos: [x, y + 0.2, z + 0.81], yaw: Math.PI });
     c.features.push({ kind: 'boo', pos: [x - 0.95, y + 1.86, z - 1.55], peek: [-0.12, 0.92, 0], yaw: 0.45 });
     c.box([x, y + 2.01, z - 0.07], [1.37, 0.2, 0.94], oak);
     c.box([x, y + 1.02, z + 0.19], [1.36, 0.14, 1.02], red);
-    c.box([x - 0.32, y + 1.17, z + 0.46], [0.09, 0.18, 0.09], ink);
-    c.box([x - 0.32, y + 1.29, z + 0.46], 0.15, oak);
-    for (const dx of [0.16, 0.37]) c.lit([x + dx, y + 1.11, z + 0.48], [0.12, 0.05, 0.12], 0xffbc69);
+    // The stick and buttons belong to the player (features/Keepers.tsx), who moves them.
     for (const side of [-1, 1]) {
       // Two-tone side stripes keep the cabinet recognisable as the camera orbits.
       for (let step = 0; step < 3; step++) {

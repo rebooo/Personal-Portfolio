@@ -14,6 +14,7 @@ Local experiment "Above the Weather" on `experiment/astra-creative-direction` (n
 - Added a post-runner who delivers to every connected island over the bridges and stepping stones.
 - Added a smith, an owl, a goat, a cat, ducks and an arcade player, and turned the birds into gulls.
 - Added a whale that travels under the clouds and surfaces about every half minute.
+- Sat the arcade player on a stool at full size, with a joystick and buttons that move under their hands.
 - Hid a ghost named Boo on every island, with a log, hints, and sky lanterns once all are found.
 - Added an arrival: islands surface through the clouds as the camera settles.
 - Redesigned the interface as hour-tinted boards and airmail letters with stamps and postmarks, and replaced the day/night button with a draggable sun dial.
