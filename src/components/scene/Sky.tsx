@@ -96,6 +96,12 @@ const float ROWS = 270.;
 float hash(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056,.00583715)))); }
 vec2 brush(vec2 uv) { return floor(uv * vec2(aspect, 1.) * ROWS) + .5; }
 float haloAt(vec2 uv) { return exp(-length((uv - sunAt) * vec2(aspect, 1.)) / min(.05, aspect * .07) * .42); }
+/** 1 inside the sun, or inside the lit part of the moon. */
+float discAt(vec2 uv) {
+  vec2 d = (uv - sunAt) * vec2(aspect, 1.);
+  float R = min(.05, aspect * .07);
+  return (1. - step(R, length(d))) * (1. - moon * (1. - step(R * .9, length(d - vec2(.42, .32) * R)))) * orb;
+}
 vec3 air(vec2 px) {
   vec2 uv = px / ROWS / vec2(aspect, 1.);
   float yd = (uv.y - HOR) / (1. - HOR) + (hash(px) - .5) * .035;
@@ -104,7 +110,8 @@ vec3 air(vec2 px) {
   col = mix(col, zenith, smoothstep(.5, 1.15, yd));
   float halo = haloAt(uv);
   col = mix(col, glowC, halo * mix(.62, .4, moon) * orb);
-  return col + discC * pow(halo, 3.1) * .32 * orb;
+  // Part of the air, so a low sun sinks into the mist instead of being cut off by the sea.
+  return mix(col + discC * pow(halo, 3.1) * .32 * orb, discC, discAt(uv));
 }`;
 /** Uniforms `AIR` needs, shared by reference between the sky and the sea. */
 export const airUniforms = {
@@ -128,9 +135,8 @@ uniform sampler2D atlas;
 uniform vec3 lit, shade;
 varying vec2 vUv;
 void main() {
-  vec2 scale = vec2(aspect, 1.);
   vec2 px = brush(vUv);
-  vec2 uv = px / ROWS / scale;
+  vec2 uv = px / ROWS / vec2(aspect, 1.);
   float y = (uv.y - HOR) / (1. - HOR);           // 0 at the horizon, 1 at the top
 
   vec3 col = air(px);
@@ -140,21 +146,15 @@ void main() {
   float v = hash(floor(st));
   vec2 ray = abs(fract(st) * 13. - vec2(2. + floor(fract(v * 84.) * 9.), 2. + floor(fract(v * 412.) * 9.)) - .5);
   float star = step(max(ray.x, ray.y), .1) + step(.964, v) * step(min(ray.x, ray.y), .1) * step(max(ray.x, ray.y), 1.1);
-  col += stars * smoothstep(.02, .5, y) * step(.55, v) * (.55 + .3 * sin(time * 1.65 + v * 64.)) * star;
+  col += stars * smoothstep(.02, .5, y) * step(.55, v) * (.55 + .3 * sin(time * 1.65 + v * 64.)) * star * (1. - discAt(uv));
   // A meteor now and then.
   float phase = mod(time + 5., 23.);
   vec2 meteor = px / ROWS - vec2(aspect * .3 + phase * .32, .97 - phase * .16);
   float tail = smoothstep(-.14, 0., meteor.x) * step(meteor.x, 0.) * (1. - smoothstep(.001, .0045, abs(meteor.y + meteor.x * .5)));
   col += vec3(.8, .91, 1.) * max(0., stars - .4) * 1.6 * tail * smoothstep(0., .22, phase) * (1. - smoothstep(.54, .85, phase));
 
-  // Sun or moon.
-  vec2 d = (uv - sunAt) * scale;
-  float R = min(.05, aspect * .07);
-  float r = length(d);
   float halo = haloAt(uv);
-  float disc = 1. - step(R, r);
-  float bite = moon * (1. - step(R * .9, length(d - vec2(.42, .32) * R)));
-  col = mix(col, discC, disc * (1. - bite) * orb);
+  float disc = discAt(uv);
 
   // Two painted strips of far-off cloud. They keep still when the visitor turns the islands and only drift with the
   // wind: one steady thing to rest the eyes on. Their feet stand in the mist that swallows the sea.

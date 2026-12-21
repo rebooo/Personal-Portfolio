@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useFrame, useThree } from '@react-three/fiber';
+import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { daylight } from './daylight';
 import { allLayouts } from './layout';
@@ -85,21 +85,64 @@ function mounds(sea: number) {
 
 const F = (n: number) => n.toFixed(3);
 
+/** Most blocks ever drawn at once. Any window from a phone to an ultrawide needs far fewer, even fully zoomed out. */
+const CAPACITY = 90000;
+/** Spare sea (world units) past every edge of the screen: billows rise, sink and stand tall. */
+const SPARE = 9;
+
+/**
+ * Exactly the patch of sea the camera can see, whatever the window, zoom, tilt, bearing or pan: from under the bottom
+ * edge of the screen back into the mist, and past both sides. The patch is a rotated rectangle, so its blocks are
+ * counted off in lines that lean with it (`x` = the block grid's long direction for this bearing). Blocks sit at fixed
+ * places in the world; only which of them are drawn changes, and only ever off-screen.
+ */
+function visiblePatch(camera: THREE.OrthographicCamera, size: { width: number; height: number }, level: number, out: Patch) {
+  const e = camera.matrixWorld.elements;
+  const sin = Math.max(0.2, e[9]);
+  const flat = Math.hypot(e[8], e[10]) || 1;
+  const k = (camera.position.y - level) / sin;
+  const gx = (camera.position.x - e[8] * k) / CELL;
+  const gz = (camera.position.z - e[10] * k) / CELL;
+  const tall = size.height / camera.zoom / sin / CELL;
+  const wide = size.width / camera.zoom / CELL;
+  const spare = SPARE / CELL;
+  // Two directions on the ground and how far the view reaches along each, in blocks.
+  const back = { x: -e[8] / flat, z: -e[10] / flat, lo: -0.5 * tall - spare, hi: (airUniforms.HOR.value + 0.07 - 0.5) * tall + spare };
+  const side = { x: e[0], z: e[2], lo: -0.5 * wide - spare, hi: 0.5 * wide + spare };
+  // Lines run across the shorter one.
+  const [p, q] = back.hi - back.lo > side.hi - side.lo ? [back, side] : [side, back];
+  out.alongX = Math.abs(p.x) >= Math.abs(p.z);
+  const [pm, pn, qm, qn] = out.alongX ? [p.x, p.z, q.x, q.z] : [p.z, p.x, q.z, q.x];
+  const [om, on] = out.alongX ? [gx, gz] : [gz, gx];
+  const reach = [p.lo, p.hi].flatMap((a) => [q.lo, q.hi].map((b) => a * pm + b * qm));
+  const first = Math.floor(om + Math.min(...reach));
+  const lines = Math.ceil(om + Math.max(...reach)) - first + 1;
+  const ends = [q.lo * (qn - (qm * pn) / pm), q.hi * (qn - (qm * pn) / pm)];
+  out.lean = pn / pm;
+  out.first = first;
+  out.start = on - om * out.lean + Math.min(...ends) - 1;
+  out.across = Math.ceil(Math.abs(ends[1] - ends[0])) + 3;
+  out.count = lines * out.across;
+}
+interface Patch {
+  alongX: boolean;
+  first: number;
+  start: number;
+  lean: number;
+  across: number;
+  count: number;
+}
+
 /**
  * The sea of clouds the archipelago is moored in: one instanced field of blocks whose heights roll across a wrapping
  * noise map. It is real geometry, so it takes the islands' long shadows, hides their roots and gives every view a
- * middle distance. The field follows the camera in whole blocks and turns with the islands as one solid piece; towards
+ * middle distance. It always reaches past every edge of the screen (`visiblePatch`) and turns with the islands as one solid piece; towards
  * the horizon it dissolves, pixel by pixel, into the same air the sky is painted with. Colour comes from the shared daylight inks: lit where the key light lands, shaded where it does not.
  */
 export function CloudSea() {
   const mesh = useRef<THREE.InstancedMesh>(null);
-  const size = useThree((s) => s.size);
   const level = skyLayers().sea;
-  // Enough blocks to cover the widest allowed view, whatever way it is turned.
-  const span = useMemo(() => {
-    const wide = Math.max(size.width / Math.max(1, size.height), 1);
-    return Math.min(156, Math.round(92 + 30 * wide));
-  }, [size.width, size.height]);
+  const patch = useRef<Patch>({ alongX: true, first: 0, start: 0, lean: 0, across: 1, count: 0 });
   const geometry = useMemo(block, []);
   const uniforms = useMemo(
     () => ({
@@ -107,8 +150,8 @@ export function CloudSea() {
       uTime: { value: 0 },
       ...airUniforms,
       uScreen: { value: 1 },
-      uOrigin: { value: new THREE.Vector2() },
-      uSpan: { value: 100 },
+      uPatch: { value: new THREE.Vector4() },
+      uAlongX: { value: 1 },
       uLit: { value: daylight.lit },
       uShade: { value: daylight.shade },
       uDeep: { value: daylight.deep },
@@ -120,7 +163,6 @@ export function CloudSea() {
     }),
     [level],
   );
-  uniforms.uSpan.value = span;
 
   const material = useMemo(() => {
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -131,8 +173,8 @@ export function CloudSea() {
           '#include <common>',
           /* glsl */ `#include <common>
           uniform sampler2D uHeights;
-          uniform float uTime, uSpan, HOR;
-          uniform vec2 uOrigin;
+          uniform float uTime, uAlongX, HOR;
+          uniform vec4 uPatch; // first line, start of line 0, lean per line, blocks per line
           uniform vec3 uSun;
           uniform vec4 uMounds[${MOUNDS}];
           varying float vRise, vHollow, vShut, vTop;
@@ -150,7 +192,7 @@ export function CloudSea() {
           float roll(vec2 c) {
             c *= ${F(CELL)};
             float a = texture2D(uHeights, (c + vec2(uTime * .15, -uTime * .09)) / ${F(PATCH)}).r;
-            float b = texture2D(uHeights, (c.yx + vec2(31. - uTime * .06, 57. + uTime * .09)) / ${F(PATCH)}).r;
+            float b = texture2D(uHeights, (c.yx * .81 + vec2(31. - uTime * .06, 57. + uTime * .09)) / ${F(PATCH)}).r;
             return max(a, b * .86) * ${F(CREST)} - 1.9;
           }
           // Terraces that ease from one step to the next instead of popping.
@@ -163,8 +205,10 @@ export function CloudSea() {
         .replace(
           '#include <beginnormal_vertex>',
           /* glsl */ `
-          float id = float(gl_InstanceID);
-          vec2 cell = vec2(mod(id, uSpan), floor(id / uSpan)) - floor(uSpan * .5) + uOrigin;
+          int across = int(uPatch.w + .5);
+          float line = uPatch.x + float(gl_InstanceID / across);
+          float along = floor(uPatch.y + line * uPatch.z) + float(gl_InstanceID % across);
+          vec2 cell = uAlongX > .5 ? vec2(line, along) : vec2(along, line);
           float mound = heap(cell);
           vec2 tilt = vec2(heap(cell + vec2(1., 0.)), heap(cell + vec2(0., 1.))) - mound;
           float raw = roll(cell) + mound;
@@ -245,16 +289,19 @@ export function CloudSea() {
     const m = mesh.current;
     if (!m) return;
     const id = new THREE.Matrix4();
-    for (let n = 0; n < m.count; n++) m.setMatrixAt(n, id);
+    for (let n = 0; n < CAPACITY; n++) m.setMatrixAt(n, id);
     m.instanceMatrix.needsUpdate = true;
-  }, [span]);
+  }, []);
 
-  useFrame(({ camera, gl }) => {
+  useFrame(({ camera, gl, size }) => {
     uniforms.uScreen.value = gl.domElement.height;
-    // Where the middle of the screen meets the sea.
-    const e = camera.matrixWorld.elements;
-    const k = (camera.position.y - level) / Math.max(0.2, e[9]);
-    uniforms.uOrigin.value.set(Math.round((camera.position.x - e[8] * k) / CELL), Math.round((camera.position.z - e[10] * k) / CELL));
+    const p = patch.current;
+    camera.updateMatrixWorld();
+    visiblePatch(camera as THREE.OrthographicCamera, size, level, p);
+    uniforms.uPatch.value.set(p.first, p.start, p.lean, p.across);
+    uniforms.uAlongX.value = p.alongX ? 1 : 0;
+    if (mesh.current) mesh.current.count = Math.min(CAPACITY, p.count);
+    if (import.meta.env.DEV) (window as unknown as { __sea?: number }).__sea = p.count;
     uniforms.uTime.value = sceneTime.current;
     uniforms.uKey.value = Math.max(0.35, (daylight.sunI * (daylight.sun.r + daylight.sun.g + daylight.sun.b)) / 3);
     uniforms.uTop.value = Math.max(0.12, daylight.dir.y);
@@ -262,9 +309,8 @@ export function CloudSea() {
 
   return (
     <instancedMesh
-      key={span}
       ref={mesh}
-      args={[geometry, material, span * span]}
+      args={[geometry, material, CAPACITY]}
       position={[0, level, 0]}
       receiveShadow
       frustumCulled={false}
