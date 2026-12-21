@@ -2,7 +2,9 @@
 
 ## 2026-12-21
 
-Local experiment "Above the Weather" on `experiment/astra-creative-direction` (not merged or deployed):
+- Merged "Above the Weather" into `main` and deployed it to reboo.win; updated the handoff and README to match.
+
+"Above the Weather":
 
 - Replaced the separate cloud bands with a rolling voxel cloud sea that catches the islands' shadows and hides their roots.
 - Added a continuous time of day (dawn, midday, golden hour, sunset, night) with one matching sun, sky, cloud and lamp palette; the site opens at golden hour.

@@ -1,6 +1,6 @@
 # Voxel Portfolio
 
-A static, interactive 3D portfolio: a floating voxel island made of **chunks**. Each chunk is a project, a job, a skill set or a milestone. Rotate, pan and zoom the isometric map, click a chunk to open its details, or use the Projects / Timeline lists.
+A static, interactive 3D portfolio: floating voxel islands above a sea of clouds, made of **chunks**. Each chunk is a project, a job, a skill set or a milestone. Rotate, pan and zoom the isometric map, click a chunk to open its details, or use the Projects / Timeline lists.
 
 Built with React 19, Vite, TypeScript, three.js via React Three Fiber + drei, Tailwind CSS v4, Framer Motion and Zustand. No backend.
 
@@ -134,7 +134,7 @@ The workflow in `.github/workflows/deploy.yml` builds and deploys on every push 
 
 1. Push the repo to GitHub.
 2. **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-3. **Custom domain** (the default): set it in **Settings → Pages**, and put the same domain in [`public/CNAME`](public/CNAME) (currently the placeholder `portfolio.example.com`). Create the DNS record your registrar needs.
+3. **Custom domain** (the default): set it in **Settings → Pages**, and put the same domain in [`public/CNAME`](public/CNAME) (this site uses `reboo.win`). Create the DNS record your registrar needs.
 4. **Project page** (`https://<user>.github.io/<repo>/`): in the workflow, change `VITE_BASE: '/'` to `VITE_BASE: '/<repo>/'` and delete `public/CNAME`. Locally: `VITE_BASE=/<repo>/ npm run build`.
 
 `VITE_BASE` feeds Vite's `base`, and every asset URL (including `.glb` models and `resume.pdf`) is resolved against it.
@@ -146,7 +146,7 @@ Drop your PDF at `public/resume.pdf`. The starter data already points `links.res
 ## Placeholders to replace
 
 - All copy and links in `src/data/chunks.json` (`you@example.com`, `github.com/your-handle`, …)
-- `public/CNAME` and `public/resume.pdf`
+- `public/resume.pdf` (and `public/CNAME` if you deploy a fork to your own domain)
 
 ## Notes
 
@@ -157,7 +157,7 @@ Drop your PDF at `public/resume.pdf`. The starter data already points `links.res
 - **Runner** (`Runner.tsx`): plans one closed tour over `bridgeLinks`, visiting each connected island's clearing once. If any leg is not walkable, the runner simply stays home. New chunks join the round automatically.
 - **Boo**: one ghost per island, found by clicking (or focusing) it while it peeks out. Finding all of them releases sky lanterns, which return every night. Under reduced motion the ghosts stay visible and still.
 - **Lava**: the existing emissive mesh shades square pixels from red-orange to gold. The pattern flows slowly down cliff faces using the reduced-motion-aware scene clock, with a soft glow at the crater.
-- **Idle motion** (island bob, bridge / stepping-stone flex, debris tumble, birds, butterflies / fireflies, smoke, vine sway, water shimmer, floating book, motes, beam pulse, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
+- **Idle motion** (island bob, bridge / stepping-stone flex, debris tumble, birds, butterflies / fireflies, smoke, vine sway, water shimmer, floating book, lighthouse lamp, runner, keepers, ghosts, whale, petals, grass, lava pulse/embers, lamp flicker, trophy hover, auto-rotate) is driven by the module-level `motionScale` / `sceneTime` in `src/components/scene/motion.ts`. Particle systems are GPU-animated (`uTime` uniform + per-point attributes) – never `setState` per frame.
 - `prefers-reduced-motion` is respected (live, no reload): no arrival, bob, auto-rotate, drift, pulses, embers, flicker, birds, butterflies, smoke, vine sway or water shimmer (everything stays visible, just still); camera moves snap and the time of day switches instantly. User-initiated orbit/zoom still works.
 - Rendering budget: grid voxels are **face-culled** into ONE opaque, ONE emissive and ONE water geometry per chunk (per-vertex colour + ambient occlusion); props, flowers and other sub-voxel details are merged into ONE more. The six-chunk world renders in ≈ 205 draw calls and ≈ 120k triangles including the shadow pass; about 50k of those triangles are the cloud sea (one call; roughly double when zoomed right out), and residents are most of the extra calls. Only the campfire, the standing lantern(s), the furnace and the beacon add real point lights (≤ 6 in the whole scene); extra lanterns, windows, braziers, rune plates and crystals are emissive voxels / boxes plus a cheap additive glow sprite, never lights – keep it that way.
 - If WebGL is unavailable the app skips the canvas and opens the Projects list.
