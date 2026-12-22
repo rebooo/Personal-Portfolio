@@ -95,9 +95,9 @@ function FloatingDebris() {
 
   if (bits.length === 0) return null;
   return (
-    <instancedMesh ref={ref} args={[undefined, undefined, bits.length]} castShadow frustumCulled={false} raycast={() => null}>
+    <instancedMesh ref={ref} args={[undefined, undefined, bits.length]} frustumCulled={false} raycast={() => null}>
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial flatShading roughness={0.95} />
+      <meshLambertMaterial />
     </instancedMesh>
   );
 }

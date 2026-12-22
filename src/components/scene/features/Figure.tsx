@@ -5,7 +5,10 @@ import { boxesGeometry } from '../mesher';
 import type { DecorBox, Vec3 } from '../voxel';
 
 /** Everyone who lives here shares one matte, vertex-coloured material. */
-export const folkMaterial = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+export const folkMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+/** Unlit details (lanterns, eyes, buttons), always as bright as they were painted. */
+export const litMaterial = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
 export const b = (p: Vec3, s: Vec3 | number, c: number, rotZ = 0, rotX = 0, rotY = 0): DecorBox => ({
   p,

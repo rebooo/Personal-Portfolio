@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useWorldStore } from '../../state/useWorldStore';
 import { getReducedMotion } from '../../hooks/useReducedMotion';
 import { daylight } from './daylight';
 import { sceneTime } from './motion';
+import { texturePass } from './pass';
 import { mulberry32 } from './voxel';
 
 const W = 768;
@@ -128,20 +129,33 @@ export const airUniforms = {
   glowC: { value: daylight.glow },
 };
 
-const airKeys = Object.keys(airUniforms) as (keyof typeof airUniforms)[];
+/**
+ * The sky is painted with square brush strokes, 270 rows of them, and every pixel inside a stroke is the same colour. So
+ * it is painted once per stroke into a small texture, and the screen (and the mist over the sea) only look it up.
+ */
+const STROKES = 270;
+export const paintedAir = { value: null as THREE.Texture | null };
+/** Reads the painted air at a screen position (0..1). Stored as square roots, so 8 bits hold the night. */
+export const PAINTED = /* glsl */ `
+vec3 painted(sampler2D strokes, vec2 uv, float aspect) {
+  vec3 c = texelFetch(strokes, ivec2(uv * vec2(aspect, 1.) * ${STROKES}.), 0).rgb;
+  return c * c;
+}`;
 
 const fragment = /* glsl */ `
 ${AIR}
 uniform float stars, time;
 uniform sampler2D atlas;
 uniform vec3 lit, shade;
-varying vec2 vUv;
+layout(location = 0) out vec4 sky;
+layout(location = 1) out vec4 open;
 void main() {
-  vec2 px = brush(vUv);
+  vec2 px = gl_FragCoord.xy;
   vec2 uv = px / ROWS / vec2(aspect, 1.);
   float y = (uv.y - HOR) / (1. - HOR);           // 0 at the horizon, 1 at the top
 
   vec3 col = air(px);
+  open = vec4(sqrt(clamp(col, 0., 1.)), 1.);
 
   if (stars > 0.) {
     // Stars, with the odd four-pointed one.
@@ -169,68 +183,89 @@ void main() {
   float warm = halo * orb;
   vec3 base = col;
   if (far.y > .03 && far.y < .97) {
-    vec3 ink = texture2D(atlas, vec2(far.x, .5 + far.y * .5)).rgb;
+    vec3 ink = texture(atlas, vec2(far.x, .5 + far.y * .5)).rgb;
     col = mix(col, mix(shade, low, .35), ink.b * .42 * (1. - disc));
     vec3 c = mix(mix(shade, low, .45), mix(lit, hor, .25), ink.g) + glowC * warm * .35 * ink.g;
     col = mix(col, c, ink.r * mix(.5, .86, smoothstep(.35, .0, far.y)) * mix(.72, 1., ink.g));
   }
   if (near.y > .03 && near.y < .97) {
-    vec3 ink = texture2D(atlas, vec2(near.x, near.y * .5)).rgb;
+    vec3 ink = texture(atlas, vec2(near.x, near.y * .5)).rgb;
     vec3 c = mix(shade, lit, ink.g) + glowC * warm * .3 * ink.g;
     col = mix(col, mix(c, low, .12), ink.r * .85);
   }
   col = mix(base, col, mist);
-  gl_FragColor = vec4(col, 1.);
-  #include <colorspace_fragment>
+  sky = vec4(sqrt(clamp(col, 0., 1.)), 1.);
 }`;
 
+/** The sky moves slowly; this is how often the strokes are repainted while nothing else changes. */
+const REPAINT_S = 1 / 20;
+
 export function Sky() {
-  const material = useRef<THREE.ShaderMaterial>(null);
-  const uniforms = useMemo(
-    () => ({
+  const gl = useThree((s) => s.gl);
+  const { uniforms, strokes, material } = useMemo(() => {
+    const uniforms = {
       ...airUniforms,
       atlas: { value: paint() },
       stars: { value: 0 },
       time: { value: 0 },
       lit: { value: daylight.lit },
       shade: { value: daylight.shade },
-    }),
-    [],
-  );
-  useEffect(() => () => uniforms.atlas.value.dispose(), [uniforms]);
+    };
+    const strokes = texturePass(fragment, uniforms, { count: 2 });
+    const material = new THREE.ShaderMaterial({
+      uniforms: { strokes: { value: strokes.textures[0] }, aspect: airUniforms.aspect },
+      depthWrite: false,
+      toneMapped: false,
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }',
+      fragmentShader: `uniform sampler2D strokes; uniform float aspect; varying vec2 vUv; ${PAINTED}
+        void main() { gl_FragColor = vec4(painted(strokes, vUv, aspect), 1.);
+        #include <colorspace_fragment>
+        }`,
+    });
+    return { uniforms, strokes, material };
+  }, []);
+  useLayoutEffect(() => {
+    paintedAir.value = strokes.textures[1];
+    return () => {
+      uniforms.atlas.value.dispose();
+      strokes.dispose();
+      material.dispose();
+    };
+  }, [uniforms, strokes, material]);
+  const seen = useRef({ time: -1, hour: -1, horizon: -1, aspect: -1 });
+  // Phones drop the graphics context of a page in the background, and the painted strokes with it.
+  useLayoutEffect(() => {
+    const repaint = () => { seen.current.hour = -1; };
+    gl.domElement.addEventListener('webglcontextrestored', repaint);
+    return () => gl.domElement.removeEventListener('webglcontextrestored', repaint);
+  }, [gl]);
+
+  // Before the frame is drawn, after the light has moved.
   useFrame(({ size }, dt) => {
-    const u = material.current?.uniforms;
-    if (!u) return;
     const sheet = useWorldStore.getState().selectedId !== null && size.width < 768 && (size.height > 570 || size.width <= size.height);
     horizon.value = getReducedMotion() ? (sheet ? HORIZON_SHEET : HORIZON_OPEN) : THREE.MathUtils.damp(horizon.value, sheet ? HORIZON_SHEET : HORIZON_OPEN, 5, Math.min(dt, 0.1));
+    if (Math.abs(horizon.value - (sheet ? HORIZON_SHEET : HORIZON_OPEN)) < 1e-4) horizon.value = sheet ? HORIZON_SHEET : HORIZON_OPEN;
     const aspect = size.width / Math.max(1, size.height);
+    const last = seen.current;
+    const now = sceneTime.current;
+    if (last.hour === daylight.time && last.horizon === horizon.value && last.aspect === aspect && (now === last.time || now - last.time < REPAINT_S)) return;
+    seen.current = { time: now, hour: daylight.time, horizon: horizon.value, aspect };
     airUniforms.aspect.value = aspect;
-    u.time.value = sceneTime.current;
+    uniforms.time.value = now;
     airUniforms.moon.value = daylight.moon;
     airUniforms.orb.value = daylight.orb;
-    u.stars.value = daylight.stars;
+    uniforms.stars.value = daylight.stars;
     // The disc hangs on the side the light comes from in the opening view, and stays there: it moves with the hour,
     // never with the camera.
     const narrow = aspect < 0.9;
     const x = 0.5 + Math.sin((daylight.az - 24) * (Math.PI / 180)) * (narrow ? 0.36 : 0.4);
     airUniforms.sunAt.value.set(x, horizon.value + 0.02 + (daylight.el / 90) * (narrow ? 0.36 : 0.5) * ((1 - horizon.value) / 0.4));
-    // Shader materials may hold their own copies; keep them pointing at the shared values.
-    for (const key of airKeys) u[key].value = airUniforms[key].value;
-    u.lit.value = daylight.lit;
-    u.shade.value = daylight.shade;
+    strokes.render(gl, Math.ceil(aspect * STROKES), STROKES);
   });
-  // Draw at far depth after the opaque world, so covered pixels skip the sky shader.
+  // Draw at far depth after the opaque world, so covered pixels cost nothing.
   return (
-    <mesh renderOrder={1000} frustumCulled={false} raycast={() => null}>
+    <mesh renderOrder={1000} frustumCulled={false} raycast={() => null} material={material}>
       <planeGeometry args={[2, 2]} />
-      <shaderMaterial
-        ref={material}
-        uniforms={uniforms}
-        depthWrite={false}
-        toneMapped={false}
-        vertexShader="varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }"
-        fragmentShader={fragment}
-      />
     </mesh>
   );
 }

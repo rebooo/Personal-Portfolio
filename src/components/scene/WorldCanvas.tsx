@@ -21,17 +21,23 @@ import { Sky } from './Sky';
 import { Whale } from './Whale';
 import { useWind } from './features/Weatherwork';
 import { FigureBatches } from './FigureBatches';
-import { deviceTier, FrameDriver, resolution, useQuality, type Graphics } from './quality';
+import type { Graphics } from './graphics';
+import { HIGH, deviceTier, FrameDriver, load, resolution, useQuality } from './quality';
+import { fewerShadowSamples } from './shadows';
 
 function Particles() {
   const level = useQuality();
-  if (level < 2) return null;
+  const group = useRef<THREE.Group>(null);
+  useFrame(() => {
+    if (group.current) group.current.visible = !load.strained;
+  });
+  if (level === 0) return null;
   return (
-    <>
+    <group ref={group}>
       <Petals />
       <AmbientMotes />
       <Debris />
-    </>
+    </group>
   );
 }
 
@@ -59,7 +65,11 @@ function Curtain() {
 }
 
 export default function WorldCanvas({ graphics }: { graphics: Graphics }) {
-  const ceiling = useMemo(() => deviceTier(graphics), [graphics]);
+  const tier = useMemo(() => {
+    const level = deviceTier(graphics);
+    if (level < HIGH) fewerShadowSamples();
+    return level;
+  }, [graphics]);
   const select = useWorldStore((s) => s.select);
 
   // Load-in order: closest to the origin first.
@@ -74,15 +84,16 @@ export default function WorldCanvas({ graphics }: { graphics: Graphics }) {
     <Canvas
       // 'percentage' = PCFShadowMap (PCFSoftShadowMap was removed in recent three.js)
       flat
-      shadows={ceiling >= 2 ? 'percentage' : false}
+      shadows={tier > 0 ? 'percentage' : false}
       frameloop="never"
-      dpr={resolution(ceiling, window.innerWidth, window.innerHeight)}
+      dpr={resolution(tier, window.innerWidth, window.innerHeight)}
       // stencil: the owner's see-through outline (features/Resident.tsx) masks itself out of his body.
-      gl={{ antialias: ceiling === 4, stencil: true, toneMapping: THREE.LinearToneMapping }}
+      // Phones resolve multisampling inside the tile, so smooth edges cost them little. Only software rendering skips it.
+      gl={{ antialias: tier > 0, stencil: true, toneMapping: THREE.LinearToneMapping }}
       onPointerMissed={() => select(null)}
       aria-label="Interactive 3D map of portfolio islands"
     >
-      <FrameDriver ceiling={ceiling}>
+      <FrameDriver tier={tier}>
         <FigureBatches>
           {import.meta.env.DEV && <DevProbe />}
           <MotionDriver />

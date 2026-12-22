@@ -19,7 +19,7 @@ import { ArcadeScreen, Pennant, seaFrom } from './Weatherwork';
  */
 function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
   const level = useQuality();
-  if (level < 2 && ['critters', 'smoke', 'embers'].includes(feature.kind)) return null;
+  if (level === 0 && ['critters', 'smoke', 'embers'].includes(feature.kind)) return null;
   switch (feature.kind) {
     case 'mill':
       return <Mill pos={feature.pos} />;

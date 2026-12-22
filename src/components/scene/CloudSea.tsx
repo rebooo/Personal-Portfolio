@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { daylight } from './daylight';
 import { allLayouts } from './layout';
 import { sceneTime } from './motion';
 import { skyLayers } from './skyLayers';
-import { AIR, airUniforms } from './Sky';
+import { texturePass } from './pass';
+import { PAINTED, airUniforms, paintedAir } from './Sky';
 import { mulberry32 } from './voxel';
-import { tiers, useQuality } from './quality';
+import { load, tiers, useQuality } from './quality';
 
 /** The baked billows repeat every this many world units, on this many texels. */
 const PATCH = 112;
@@ -86,6 +87,73 @@ function mounds(sea: number) {
 
 const F = (n: number) => n.toFixed(3);
 
+/** Terraces that ease from one step to the next instead of popping. */
+const TERRACE = /* glsl */ `
+float terrace(float h) {
+  h /= .4;
+  float f = floor(h);
+  return (f + smoothstep(.34, .66, h - f)) * .4;
+}`;
+
+/**
+ * Everything the corners of one cloud block have in common, worked out once per block instead of once per corner: one
+ * texel per block, laid out like the instances (`uPatch.w` to a row).
+ *   first texture: height, slope of its billow (x, z), how hollow it lies
+ *   second: how far its two exposed walls drop, how much taller clouds shade it, and where its row starts
+ */
+const FIELD = (mounds: number) => /* glsl */ `
+uniform sampler2D uHeights;
+uniform float uTime, uAlongX, uCell;
+uniform vec4 uPatch; // first line, start of line 0, lean per line, blocks per line
+uniform vec2 uMirror;
+uniform vec3 uSun;
+uniform vec4 uMounds[${mounds}];
+layout(location = 0) out vec4 form;
+layout(location = 1) out vec4 walls;
+// Height and analytic gradient in a single pass over the actual island roots and the whale.
+vec3 heap(vec2 c) {
+  vec3 h = vec3(0.);
+  for (int i = 0; i < ${mounds}; i++) {
+    vec2 d = c * uCell - uMounds[i].xy;
+    float inv = 1. / (uMounds[i].z * uMounds[i].z);
+    float height = uMounds[i].w * exp(-dot(d, d) * inv);
+    h += height * vec3(1., -2. * d * inv * uCell);
+  }
+  return h;
+}
+float roll(vec2 c) {
+  c *= uCell;
+  float a = textureLod(uHeights, (c + vec2(uTime * .15, -uTime * .09)) / ${F(PATCH)}, 0.).r;
+  float b = textureLod(uHeights, (c.yx * .81 + vec2(31. - uTime * .06, 57. + uTime * .09)) / ${F(PATCH)}, 0.).r;
+  return max(a, b * .86) * ${F(CREST)} - 1.9;
+}
+${TERRACE}
+void main() {
+  float line = uPatch.x + floor(gl_FragCoord.y);
+  float start = floor(uPatch.y + line * uPatch.z);
+  float along = start + floor(gl_FragCoord.x);
+  vec2 cell = uAlongX > .5 ? vec2(line, along) : vec2(along, line);
+  vec3 swell = heap(cell);
+  float mound = swell.x;
+  vec2 tilt = swell.yz;
+  float raw = roll(cell) + mound;
+  float e = roll(cell + vec2(1., 0.)) + mound + tilt.x, w = roll(cell - vec2(1., 0.)) + mound - tilt.x;
+  float so = roll(cell + vec2(0., 1.)) + mound + tilt.y, n = roll(cell - vec2(0., 1.)) + mound - tilt.y;
+  form = vec4(raw, w - e, n - so, clamp(((e + w + n + so) * .25 - raw) * 1.4, 0., 1.));
+  // Only the exposed wall matters. Leave overlap for curvature of the swell and step rounding.
+  float h = terrace(raw);
+  float nextX = uMirror.x > 0. ? e : w;
+  float nextZ = uMirror.y > 0. ? so : n;
+  // Billows shade the ones behind them: look a little way towards the light for anything taller.
+  vec2 towards = normalize(uSun.xz) * ${F(0.8)} / uCell;
+  float climb = uSun.y / max(.05, length(uSun.xz)) * ${F(0.8)};
+  walls = vec4(
+    max(.05, h - terrace(nextX) + .55),
+    max(.05, h - terrace(nextZ) + .55),
+    max(clamp((roll(cell + towards * 2.) + mound - raw - 2. * climb) * 1.3, 0., 1.), clamp((roll(cell + towards * 4.) + mound - raw - 4. * climb) * 1.3, 0., 1.)),
+    start);
+}`;
+
 /** Spare sea (world units) past every edge of the screen: billows rise, sink and stand tall. */
 const SPARE = 9;
 
@@ -139,19 +207,24 @@ interface Patch {
  */
 export function CloudSea() {
   const quality = useQuality();
-  const cell = tiers[quality].cell;
+  const gl = useThree((s) => s.gl);
   const level = skyLayers().sea;
   const patch = useRef<Patch>({ alongX: true, first: 0, start: 0, lean: 0, across: 1, count: 0 });
   const geometry = useMemo(block, []);
-  const uniforms = useMemo(
-    () => ({
+  const { uniforms, field } = useMemo(() => {
+    const roots = mounds(level);
+    const uniforms = {
       uHeights: { value: billows() },
       uCell: { value: 1 },
-      uFine: { value: true },
       uTime: { value: 0 },
-      ...airUniforms,
+      HOR: airUniforms.HOR,
+      aspect: airUniforms.aspect,
+      uAir: paintedAir,
+      uForm: { value: null as THREE.Texture | null },
+      uWalls: { value: null as THREE.Texture | null },
       uScreen: { value: 1 },
       uPatch: { value: new THREE.Vector4() },
+      uMirror: { value: new THREE.Vector2(1, 1) },
       uAlongX: { value: 1 },
       uLit: { value: daylight.lit },
       uShade: { value: daylight.shade },
@@ -160,10 +233,12 @@ export function CloudSea() {
       uKey: { value: 1 },
       uTop: { value: 1 },
       uSun: { value: daylight.dir },
-      uMounds: { value: mounds(level) },
-    }),
-    [level],
-  );
+      uMounds: { value: roots },
+    };
+    const field = texturePass(FIELD(roots.length), uniforms, { count: 2, type: THREE.HalfFloatType });
+    [uniforms.uForm.value, uniforms.uWalls.value] = field.textures;
+    return { uniforms, field };
+  }, [level]);
 
   const material = useMemo(() => {
     const m = new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide });
@@ -173,55 +248,24 @@ export function CloudSea() {
         .replace(
           '#include <common>',
           /* glsl */ `#include <common>
-          uniform sampler2D uHeights;
-          uniform float uTime, uAlongX, HOR, uCell;
-          uniform bool uFine;
-          uniform vec4 uPatch; // first line, start of line 0, lean per line, blocks per line
-          uniform vec3 uSun;
-          uniform vec4 uMounds[${uniforms.uMounds.value.length}];
+          uniform sampler2D uForm, uWalls;
+          uniform float uAlongX, HOR, uCell;
+          uniform vec4 uPatch;
+          uniform vec2 uMirror;
           varying float vRise, vHollow, vShut, vTop;
-          // Height and analytic gradient in a single pass over the actual island roots and the whale.
-          vec3 heap(vec2 c) {
-            vec3 h = vec3(0.);
-            for (int i = 0; i < ${uniforms.uMounds.value.length}; i++) {
-              vec2 d = c * uCell - uMounds[i].xy;
-              float inv = 1. / (uMounds[i].z * uMounds[i].z);
-              float height = uMounds[i].w * exp(-dot(d, d) * inv);
-              h += height * vec3(1., -2. * d * inv * uCell);
-            }
-            return h;
-          }
-          float roll(vec2 c) {
-            c *= uCell;
-            float a = texture2D(uHeights, (c + vec2(uTime * .15, -uTime * .09)) / ${F(PATCH)}).r;
-            float b = texture2D(uHeights, (c.yx * .81 + vec2(31. - uTime * .06, 57. + uTime * .09)) / ${F(PATCH)}).r;
-            return max(a, b * .86) * ${F(CREST)} - 1.9;
-          }
-          // Terraces that ease from one step to the next instead of popping.
-          float terrace(float h) {
-            h /= .4;
-            float f = floor(h);
-            return (f + smoothstep(.34, .66, h - f)) * .4;
-          }`,
+          ${TERRACE}`,
         )
         .replace(
           '#include <beginnormal_vertex>',
           /* glsl */ `
           int across = int(uPatch.w + .5);
-          float line = uPatch.x + float(gl_InstanceID / across);
-          float along = floor(uPatch.y + line * uPatch.z) + float(gl_InstanceID % across);
+          ivec2 texel = ivec2(gl_InstanceID % across, gl_InstanceID / across);
+          vec4 form = texelFetch(uForm, texel, 0), walls = texelFetch(uWalls, texel, 0);
+          float line = uPatch.x + float(texel.y), along = walls.w + float(texel.x);
           vec2 cell = uAlongX > .5 ? vec2(line, along) : vec2(along, line);
-          vec3 swell = heap(cell);
-          float mound = swell.x;
-          vec2 tilt = swell.yz;
-          float raw = roll(cell) + mound;
-          float e = roll(cell + vec2(1., 0.)) + mound + tilt.x, w = roll(cell - vec2(1., 0.)) + mound - tilt.x;
-          float so = roll(cell + vec2(0., 1.)) + mound + tilt.y, n = roll(cell - vec2(0., 1.)) + mound - tilt.y;
-          vec2 view = vec2(viewMatrix[0][2], viewMatrix[2][2]);   // towards the camera, on the ground
-          vec2 mirror = vec2(view.x < 0. ? -1. : 1., view.y < 0. ? -1. : 1.);
-          vec3 flat3 = normal * vec3(mirror.x, 1., mirror.y);
+          vec3 flat3 = normal * vec3(uMirror.x, 1., uMirror.y);
           // The whole block takes the slope of the billow it belongs to, so the sea models like something round.
-          vec3 slope = normalize(vec3((w - e) * .75, 1.1, (n - so) * .75));
+          vec3 slope = normalize(vec3(form.y * .75, 1.1, form.z * .75));
           vTop = flat3.y;
           vec3 objectNormal = normalize(mix(flat3, slope, flat3.y > .5 ? 1. : .35));`,
         )
@@ -230,21 +274,11 @@ export function CloudSea() {
           /* glsl */ `
           vec4 clip = projectionMatrix * viewMatrix * vec4(cell.x * uCell, ${F(level)}, cell.y * uCell, 1.);
           float up = clip.y * .5 + .5;
-          float h = terrace(raw);
-          vRise = raw;
-          vHollow = clamp(((e + w + n + so) * .25 - raw) * 1.4, 0., 1.);
-          // Billows shade the ones behind them: look a little way towards the light for anything taller.
-          vec2 towards = normalize(uSun.xz);
-          float climb = uSun.y / max(.05, length(uSun.xz)) * uCell;
-          vShut = 0.;
-          if (uFine) {
-            vShut = max(clamp((roll(cell + towards * 2.) + mound - raw - 2. * climb) * 1.3, 0., 1.), clamp((roll(cell + towards * 4.) + mound - raw - 4. * climb) * 1.3, 0., 1.));
-          }
-          // Only the exposed wall matters. Leave overlap for curvature of the swell and step rounding.
-          float nextX = mirror.x > 0. ? e : w;
-          float nextZ = mirror.y > 0. ? so : n;
-          float wall = max(.05, h - terrace(normal.x > .5 ? nextX : nextZ) + .55);
-          vec3 transformed = position * vec3(mirror.x, 1., mirror.y) * vec3(uCell, wall, uCell);
+          float h = terrace(form.x);
+          vRise = form.x;
+          vHollow = form.w;
+          vShut = walls.z;
+          vec3 transformed = position * vec3(uMirror.x, 1., uMirror.y) * vec3(uCell, normal.x > .5 ? walls.x : walls.y, uCell);
           transformed += vec3(cell.x * uCell, h, cell.y * uCell);
           // Past the far side of the mist nothing can be seen, so nothing is drawn.
           if (up > HOR + .2) transformed = vec3(0., -500., 0.);`,
@@ -253,7 +287,9 @@ export function CloudSea() {
         .replace(
           '#include <common>',
           /* glsl */ `#include <common>
-          ${AIR}
+          ${PAINTED}
+          uniform sampler2D uAir;
+          uniform float HOR, aspect;
           uniform vec3 uLit, uShade, uDeep, uGlow;
           uniform float uKey, uTop, uScreen;
           varying float vRise, vHollow, vShut, vTop;`,
@@ -279,7 +315,7 @@ export function CloudSea() {
           if (at.y > HOR + .07) discard;   // all air from here up: leave the real sky, sun and far clouds alone
           float mist = smoothstep(HOR - .26, HOR + .07, at.y);
           outgoingLight = ink;
-          if (mist > 0.) outgoingLight = mix(ink, air(brush(at)), mist * mist * (3. - 2. * mist));
+          if (mist > 0.) outgoingLight = mix(ink, painted(uAir, at, aspect), mist * mist * (3. - 2. * mist));
           #include <opaque_fragment>`,
         );
     };
@@ -291,17 +327,21 @@ export function CloudSea() {
       geometry.dispose();
       material.dispose();
       uniforms.uHeights.value.dispose();
+      field.dispose();
     },
-    [geometry, material, uniforms],
+    [geometry, material, uniforms, field],
   );
 
-  useFrame(({ camera, gl, size }) => {
+  useFrame(({ camera, size }) => {
     uniforms.uScreen.value = gl.domElement.height;
     const p = patch.current;
+    const cell = tiers[quality].cell * (load.strained ? 1.25 : 1);
     camera.updateMatrixWorld();
     visiblePatch(camera as THREE.OrthographicCamera, size, level, cell, p);
     uniforms.uCell.value = cell;
-    uniforms.uFine.value = quality >= 3;
+    // Blocks show the faces turned to the camera.
+    const e = camera.matrixWorld.elements;
+    uniforms.uMirror.value.set(e[8] < 0 ? -1 : 1, e[10] < 0 ? -1 : 1);
     uniforms.uPatch.value.set(p.first, p.start, p.lean, p.across);
     uniforms.uAlongX.value = p.alongX ? 1 : 0;
     geometry.instanceCount = p.count;
@@ -309,6 +349,7 @@ export function CloudSea() {
     uniforms.uTime.value = sceneTime.current;
     uniforms.uKey.value = Math.max(0.35, (daylight.sunI * (daylight.sun.r + daylight.sun.g + daylight.sun.b)) / 3);
     uniforms.uTop.value = Math.max(0.12, daylight.dir.y);
+    field.render(gl, p.across, p.count / p.across);
   });
 
   return (

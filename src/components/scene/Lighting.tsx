@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { worldBox } from '../../data/loadChunks';
 import { advanceDaylight, daylight } from './daylight';
 import { MAX_DT } from './motion';
-import { tiers, useQuality } from './quality';
+import { load, tiers, useQuality } from './quality';
 import { skyLayers } from './skyLayers';
 
 /**
@@ -24,8 +24,11 @@ export function Lighting() {
   // Covers every island plus the water-line around them, so long evening shadows land on the clouds.
   const radius = useMemo(() => Math.hypot(worldBox.width, worldBox.depth) / 2 + 5, []);
   const mapSize = Math.min(tier.shadow, gl.capabilities.maxTextureSize);
+  // Seen from a low sun the archipelago is a wide, shallow strip, so the map is one too.
+  const mapHeight = Math.round(mapSize * 0.75);
   const layers = skyLayers();
   const centreY = (layers.top + layers.sea) / 2;
+  const tall = (layers.top - layers.sea) / 2 + 2;
 
   useLayoutEffect(() => {
     const l = sun.current;
@@ -35,8 +38,8 @@ export function Lighting() {
     gl.shadowMap.autoUpdate = false;
     lastShadow.current = -Infinity;
     const c = l.shadow.camera;
-    c.left = c.bottom = -radius;
-    c.right = c.top = radius;
+    c.left = -radius;
+    c.right = radius;
     c.near = 1;
     c.far = radius * 4 + 60;
     c.updateProjectionMatrix();
@@ -51,12 +54,20 @@ export function Lighting() {
   useFrame(({ clock }, dt) => {
     const previousTime = daylight.time;
     advanceDaylight(Math.min(dt, MAX_DT));
+    const d = daylight;
     // Rotating the camera has no effect on a world-space sun shadow.
-    if (mapSize && (previousTime !== daylight.time || clock.elapsedTime - lastShadow.current >= 1 / tier.shadowHz)) {
+    const every = 1 / (load.strained ? 8 : tier.shadowHz) - 0.004;
+    if (mapSize && (previousTime !== daylight.time || clock.elapsedTime - lastShadow.current >= every)) {
+      const c = sun.current?.shadow.camera;
+      const reach = Math.min(radius, radius * d.dir.y + tall * Math.hypot(d.dir.x, d.dir.z));
+      if (c && Math.abs(c.top - reach) > 0.01) {
+        c.top = reach;
+        c.bottom = -reach;
+        c.updateProjectionMatrix();
+      }
       gl.shadowMap.needsUpdate = true;
       lastShadow.current = clock.elapsedTime;
     }
-    const d = daylight;
     if (sun.current) {
       sun.current.color.copy(d.sun);
       sun.current.intensity = d.sunI;
@@ -82,7 +93,7 @@ export function Lighting() {
         key={mapSize}
         ref={sun}
         castShadow={mapSize > 0}
-        shadow-mapSize={[mapSize, mapSize]}
+        shadow-mapSize={[mapSize, mapHeight]}
         shadow-bias={-0.0005}
         shadow-normalBias={0.035}
         shadow-radius={2.4}

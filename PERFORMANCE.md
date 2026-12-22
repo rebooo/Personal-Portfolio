@@ -1,81 +1,98 @@
 # Rendering performance
 
-Measured December 21, 2026 against commit `28fb1aa`. The target is a 16.67 ms frame during interaction. An average above 60 FPS can still hide stutter. The 95th percentile shows how often a slow frame is likely to be noticeable.
+Measured December 21, 2026. Three builds: **original** (`28fb1aa`, before any tiers), **previous** (`846bb3b`, the first adaptive release) and **now**. The target is a 16.67 ms frame, and a picture that still looks like the original.
 
-## What changed
+## What was wrong with the first adaptive release
 
-- **CPU draw submission.** A separate Chrome CPU trace on the 8× profile showed repeated material setup, vertex array binds, matrix uniforms and draw calls. The keepers, runner, resident body, stencil mask and ghosts now share batches by material, render order and shadow behavior. Their transforms still follow the original rigs. The outline mask sleeps when invisible. Three falls back to multiple draws on devices without `WEBGL_multi_draw`.
-- **Geometry.** Static voxel meshes use frustum culling. Low and minimal starts merge props, grass and vines into each island and omit downward faces. Four index ranges skip back faces during orbit, with the full range near the axes to allow for bob and tilt. This trades some index memory for fewer submitted vertices. A 32-angle pixel comparison against the full index range matched exactly across all six islands. The other tiers keep animated foliage. Wind uniforms update once per frame.
-- **Lighting and fill rate.** The original sun could redraw a 4096² shadow map every frame. The new cadence depends on tier, and the shadow refreshes immediately while the sun moves. The two lowest tiers disable shadow passes. Only high starts request MSAA. Mobile and lower use matte terrain, baked ambient occlusion and emissive props without local point lights. The original DPR already had a 1.75 cap. The new caps also constrain total pixels. UI and text stay at native resolution. There was no post-processing chain to remove.
-- **Clouds and sky.** Instance IDs replace 90,000 identity matrices, saving 5.76 MB of typed-array storage plus the corresponding GPU buffer. Each vertex evaluates one analytic height and gradient over the six roots and whale, replacing three loops over 14 slots. Larger cells reduce the low-tier block count. Shorter side walls reduce overdraw, mist samples the sky only where visible, and mobile and lower skip the extra cloud self-shadow samples. The sky draws at far depth after opaque surfaces and skips star and meteor math during daylight.
-- **Animation work.** Bridge transforms update at most about 30 times per second. Pin and ghost buttons skip redundant style updates. Stationary pins stay above invisible ghost targets. Low and minimal drop drifting debris, motes, petals, critters, smoke and ember particles. The islands, bridges, ghosts, characters, birds, whale, day cycle and camera controls remain.
-- **Asset and startup work.** Terrain stores normals and face UVs in bytes and linear colours and turf in normalized 16-bit attributes. Painted solid vertices use 35 bytes instead of 64, excluding indices. Mobile and lower starts skip the paint attributes and use 21 bytes. The optional GLB loader is now a separate chunk. In the instrumented builds, the shell and map together dropped from 469,890 to 452,945 bytes when gzipped locally. This portfolio uses procedural geometry and compressed WOFF2 fonts, with no large images, videos or models to transcode. The WebGL 2 preflight releases its context, unsupported devices open Projects directly, and the loading curtain has a 1.2-second escape condition after its first frame.
+- **Every iPhone was treated as a budget phone.** Safari reports at most four cores and hides memory, which matched the `low` tier: 1× resolution on a 3× screen, no shadows, no surface paint, no antialiasing.
+- **A 30 Hz display looked like a slow scene.** Under Low Power Mode every frame takes 33 ms, so quality fell to `minimal` (292 × 633 on an iPhone) and could never recover.
+- **The scene idled at about 20 FPS.** 3.5 seconds after the last touch, a timer slowed everything down, including the camera following the resident.
+- **Changing tier mid-visit recompiled shaders** (lights, shadows and materials all changed) and cleared the canvas a frame early.
 
-## Adaptive rendering
+## What the renderer does now
 
-| Tier | DPR cap | Pixel budget | Sun shadow | Target refresh | Cloud cell |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| High | 1.75 | 4,000,000 | 4096² | 30 Hz | 0.80 |
-| Balanced | 1.25 | 1,500,000 | 1536² | 15 Hz | 0.95 |
-| Mobile | 1.25 | 800,000 | 1024² | 8 Hz | 1.10 |
-| Low | 1.00 | 540,000 | Off | — | 1.25 |
-| Minimal | 0.75 | 320,000 | Off | — | 1.85 |
+- **Sky and mist.** The sky is painted in 270 rows of square strokes, so it is computed once per stroke into a small texture, about 20 times a second. The screen and the mist over the sea only look it up. (`Sky.tsx`, `pass.ts`)
+- **Cloud sea.** Height, slope, walls and self-shadow are computed once per block in a small texture pass instead of once per corner, which cut the texture reads per block from 168 to 38 and let phones have full-size blocks and self-shadowing. (`CloudSea.tsx`)
+- **One draw per island.** Below `high`, voxels, props, grass, vines, lava, lanterns and runes are one mesh and one Lambert material that keeps the original paint, turf and wind. Index ranges skip faces turned away from the camera. (`mesher.ts`, `VoxelMeshes.tsx`)
+- **Baked lamplight.** Below `high`, the campfire, lanterns, furnace and lighthouse light their island through a vertex attribute instead of point lights evaluated for every lit pixel. (`lamps.ts`)
+- **Shadows.** On everywhere except software rendering. The map is a strip fitted to the sun's height, and four fixed taps replace five noisy ones that needed ten sines and cosines. (`Lighting.tsx`, `shadows.ts`)
+- **Less work per draw.** Figures share batches without per-limb culling, bridges are one instanced mesh, off-screen islands stop sending their small features, and batched and instanced casters have their own depth materials (sharing one made Three look up a shader again on every switch).
+- **Antialiasing** is on for every device with a real GPU. Phones resolve it inside the tile.
 
-Graphics hints, touch, logical cores and reported memory set the initial ceiling. For example, software GL starts at minimal and a four-core device starts at low. Two consecutive active windows averaging over 18 ms reduce quality. Twelve windows below 17 ms allow a one-step recovery up to the original ceiling. Each window covers about 650 ms, with a cooldown after a change. Mesh topology and the WebGL context's MSAA setting stay fixed to avoid rebuilding the scene.
+## Tiers
 
-Fiber advances at browser cadence during input and camera settling. After 3.5 seconds of inactivity, ambient motion sleeps for 26 or 43 ms between requests, depending on quality. The actual idle rate also depends on display timing and render cost. Hidden tabs pause immediately. List views and reduced motion stop after settling. Store changes and input wake the scene. Idle and hidden intervals are excluded from adaptive measurements.
+Chosen once from the GPU name, pointer type, cores and memory. Materials, lights and meshes never change afterwards.
+
+| Tier | DPR cap | Pixel budget | Lowest DPR | Sun shadow | Refresh | Cloud block | Typical device |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| High | 1.75 | 4,000,000 | 0.8 | 4096 × 3072 | 60 Hz | 0.80 | Gaming PC, Apple M-series in Chrome |
+| Balanced | 1.5 | 2,100,000 | 0.8 | 2048 × 1536 | 30 Hz | 0.80 | Laptop |
+| Mobile | 2 | 1,600,000 | 1.1 | 2048 × 1536 | 30 Hz | 0.80 | iPhone, recent Android |
+| Low | 1.5 | 900,000 | 1 | 1024 × 768 | 20 Hz | 0.95 | Budget phone, old laptop |
+| Minimal | 1 | 320,000 | 0.75 | Off | – | 1.60 | No GPU |
+
+**Under load** only the resolution moves: 100, 86, 73, then 60 %. The last step also hides drifting particles, refreshes shadows at 8 Hz and enlarges cloud blocks. Before the first step down, five empty frames time the display itself, so a 30 Hz cap costs no quality. If the last step brings no improvement, pixels were not the problem and the resolution goes back up. Recovery needs four steady seconds, and longer each time it fails.
+
+**Pacing.** Full display rate while touched, 60 at rest, an even 30 after 20 seconds without input. Hidden tabs, lists and settled reduced motion draw nothing.
 
 ## Measurements
 
-The 8× CPU-throttled map ran **2.4× faster** at the median. Map draws fell 73%. The software-only map still exceeded the 16.67 ms budget. The tests do not establish a 100× speedup or guarantee 60 FPS on physical phones and laptops. The phone's ready signal was 60 ms later in its single run despite faster interaction.
+Medians of three interleaved rounds, taken just before the last small fixes (lantern colour, quality recovery, sharper software tier). Each cell reads original → previous → **now**.
 
-### Map orbit
+### Map, turning
 
-Each pair shows before → after. Frame times are in milliseconds.
-
-| Profile | FPS | Mean ms | p95 ms | Draws/frame | Triangles/frame |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Desktop | 477.2 → 478.0 | 2.10 → 2.09 | 2.4 → 2.3 | 228 → 91 | 120,067 → 95,544 |
-| Laptop · 4× CPU | 120.5 → 273.5 | 8.30 → 3.66 | 11.0 → 4.7 | 219 → 91 | 117,690 → 79,285 |
-| Phone · 4× CPU | 145.9 → 300.3 | 6.85 → 3.33 | 8.4 → 4.7 | 217 → 90 | 125,153 → 73,985 |
-| Budget phone · 8× CPU | 51.4 → 125.3 | 19.45 → 7.98 | 30.3 → 11.4 | 229 → 61 | 138,370 → 52,572 |
-| Software · 8× CPU | 2.2 → 50.5 | 447.20 → 19.82 | 819.3 → 35.7 | 231 → 61 | 147,749 → 39,254 |
+| Profile | FPS | p95 ms | CPU ms | GPU ms | Draws | Canvas |
+| --- | --- | --- | --- | --- | --- | --- |
+| Desktop | 479 → 479 → **479** | 2.2 → 2.2 → **2.2** | 0.79 → 0.55 → **0.53** | 1.93 → 1.52 → **1.51** | 226 → 91 → **87** | 1920×1080 in all three |
+| Laptop · 4× CPU | 163 → 227 → **294** | 7.5 → 5.8 → **4.2** | 4.61 → 3.00 → **2.13** | 4.21 → 1.98 → **0.97** | 227 → 91 → **56** | 1707×960 → 1633×918 → **1707×960** |
+| Phone · 4× CPU | 176 → 276 → **332** | 6.5 → 4.4 → **3.7** | 4.52 → 2.62 → **2.08** | 3.58 → 1.38 → **0.74** | 228 → 90 → **56** | 682×1477 → 487×1055 → **780×1688** |
+| iPhone · 4× CPU | 174 → 348 → **322** | 6.7 → 3.7 → **4.0** | 4.57 → 1.96 → **2.14** | 3.81 → 0.71 → **0.77** | 228 → 61 → **56** | 682×1477 → 390×844 → **780×1688** |
+| Budget phone · 8× CPU | 59 → 131 → **127** | 20.6 → 10.1 → **9.9** | 12.76 → 4.67 → **5.02** | 10.60 → 2.28 → **2.22** | 229 → 61 → **57** | 630×1400 → 360×800 → **540×1200** |
 
 ### Resident close-up
 
-Each pair shows before → after. Frame times are in milliseconds.
+| Profile | FPS | p95 ms | GPU ms | Draws |
+| --- | --- | --- | --- | --- |
+| Desktop | 481 → 481 → **481** | 2.2 → 2.2 → **2.2** | 1.63 → 1.41 → **1.44** | 186 → 73 → **73** |
+| Laptop · 4× CPU | 192 → 283 → **320** | 6.2 → 4.3 → **3.7** | 3.04 → 1.09 → **0.69** | 187 → 73 → **56** |
+| Phone · 4× CPU | 208 → 308 → **344** | 5.7 → 3.9 → **3.4** | 2.69 → 0.82 → **0.73** | 187 → 74 → **55** |
+| iPhone · 4× CPU | 217 → 388 → **351** | 5.1 → 3.0 → **3.3** | 2.58 → 0.35 → **0.67** | 187 → 50 → **55** |
+| Budget phone · 8× CPU | 93 → 165 → **143** | 12.0 → 7.1 → **8.9** | 5.71 → 0.88 → **1.52** | 188 → 50 → **57** |
 
-| Profile | FPS | Mean ms | p95 ms | Draws/frame | Triangles/frame |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Desktop | 479.7 → 479.7 | 2.08 → 2.08 | 2.4 → 2.2 | 184 → 73 | 74,856 → 43,568 |
-| Laptop · 4× CPU | 170.6 → 324.9 | 5.86 → 3.08 | 7.1 → 3.8 | 184 → 73 | 74,783 → 39,326 |
-| Phone · 4× CPU | 171.8 → 331.3 | 5.82 → 3.02 | 7.2 → 4.1 | 182 → 74 | 77,292 → 39,771 |
-| Budget phone · 8× CPU | 82.8 → 158.5 | 12.08 → 6.31 | 15.3 → 7.9 | 183 → 50 | 78,160 → 26,084 |
-| Software · 8× CPU | 3.0 → 71.6 | 337.45 → 13.97 | 629.0 → 23.8 | 184 → 49 | 77,006 → 22,577 |
+### Other cases
 
-### Test settings and startup
+| Case | Original | Previous | Now |
+| --- | --- | --- | --- |
+| Idle on a 60 Hz phone | 60 FPS | about 20 FPS | 60 FPS, 30 after 20 s |
+| iPhone in Low Power Mode (30 Hz) | 682×1477 | 292×633 | 780×1688 |
+| No GPU, 8× CPU, map | 2.4 FPS | 50 FPS | 49 FPS (one run after the last change) |
+| Ready, iPhone profile | 1906 ms | 1551 ms | 1756 ms |
+| Ready, budget profile | 3488 ms | 2924 ms | 3192 ms |
+| Ready, desktop, first visit | 1201 ms | 1288 ms | 1729 ms |
 
-The startup column shows milliseconds from navigation to the scene-ready signal on localhost. This includes the loading curtain logic. It does not measure network download speed or the end of the arrival animation.
+The desktop start is slower only while Windows compiles the shaders for the first time. With a warm shader cache it takes about 700 ms, against 630 ms for the previous build.
 
-| Profile | CSS pixels / DPR | Cores / GB hints | Canvas before → after | Tier | Ready ms |
-| --- | --- | --- | --- | --- | ---: |
-| Desktop | 1920×1080 / 1 | 16 / 8 | 1920×1080 → 1920×1080 | high | 1648 → 1297 |
-| Laptop · 4× CPU | 1366×768 / 1.25 | 8 / 8 | 1707×960 → 1633×918 | balanced | 1598 → 1233 |
-| Phone · 4× CPU | 390×844 / 3 | 8 / 4 | 682×1477 → 487×1055 | mobile | 1509 → 1569 |
-| Budget phone · 8× CPU | 360×800 / 2 | 4 / 2 | 630×1400 → 360×800 | low | 3506 → 2933 |
-| Software · 8× CPU | 360×800 / 2 | 4 / 2 | 630×1400 → 270×600 | minimal | 21604 → 3026 |
-
-The budget phone results use the median of three runs for each metric. Map throughput ranged from 35.1 to 61.7 FPS before and 124.5 to 134.5 FPS after. The software stress case compares one baseline with the median of three optimized runs (59.5, 47.8, 50.5 map FPS). A further trial removing grass, halo sprites and waterfall mist from the minimum tier reduced draws but left median map throughput essentially unchanged (50.3 versus 50.5 FPS). Those details remain. The other profiles use one run per build. Treat small differences as noise.
+**This is not 100× faster.** Against the original, frames cost 1.8 to 2.1× less on the emulated laptop and phones at equal or higher resolution on all but the budget phone. Rendering without a GPU is about 20× faster, at a lower resolution. Nothing here was measured on a physical phone.
 
 ## Method and limits
 
-- Windows, Ryzen 7 7800X3D, GeForce RTX 4070 Ti, headless Chrome 157.0.8103.51 using ANGLE D3D11. Only the desktop was physical hardware. The laptop and phones used Chrome CPU throttling, viewport, touch, DPR and hardware hints on that same GPU. SwiftShader used CPU rasterization as a separate stress case. None of these simulate a physical phone's thermals, memory bandwidth, touch latency or display compositor.
-- Both builds used the same local production harness with the development probe switched on only for profiling. It waits for scene readiness, allows five seconds for arrival, warms up the orbit for two seconds, then rotates for six seconds on the map and four seconds in the resident view after a 2.2-second focus transition. The camera follows a sinusoidal ±0.7 radian target. The runner, clouds, ghosts and other animations continue, so totals vary. Very slow runs can still be finishing arrival.
-- Timing is wall time between Three.js scene render callbacks, including CPU work and browser scheduling. FPS is 1000 divided by the mean interval. These numbers measure submission cadence. Display presentation and GPU completion were not timed separately. The desktop run approached a 480 Hz ceiling. Calls and triangles are mean Three.js counters per frame, including shadow passes when rendered. Benchmarking excludes screenshots, startup and the separate CPU trace.
-- Development checks covered click-to-focus, zoom, reset, resize, night lighting, list suspension, reduced motion, a simulated visibility event and recovery, tier descent under injected 27 ms stalls and recovery after removing them, and the no-WebGL Projects fallback. The settled list, hidden simulation and settled reduced-motion checks each reported zero additional scene frames.
+- Windows, Ryzen 7 7800X3D, GeForce RTX 4070 Ti, headless Chrome 157 on ANGLE D3D11. Phones and laptop are the same machine with CPU throttling, viewport, touch, DPR, hardware hints and a spoofed GPU name. GPU times compare builds with each other. They do not predict a phone's GPU, memory bandwidth, heat or browser. Safari was not tested.
+- Headless Chrome refreshes at about 480 Hz, which is the ceiling the desktop reaches. A real display caps all of these.
+- The profiler times every animation frame that draws, counts raw WebGL calls (a multi-draw is one), and times the GPU with `EXT_disjoint_timer_query_webgl2`. The map turns for six seconds and the close-up for four.
+- The machine's speed drifts by up to 1.7× over an hour. Only compare builds run back to back.
 
 ## Reproduction
 
-Run `npm ci`, then `npm run profile` with Chrome installed. Use `npm run profile -- budget` for one profile. Set `CHANNEL=msedge` to use installed Edge. Set `SOFTWARE=1` to run SwiftShader, `SHOTS=1` to save screenshots or `CPU_PROFILE=1` to collect a separate CPU trace. Tracing affects timing. PowerShell uses `$env:SOFTWARE='1'` and `Remove-Item Env:SOFTWARE` to set and clear that option.
+`npm run profile` needs a local Chrome. `npm run profile -- iphone budget` picks profiles (`desktop`, `laptop`, `phone`, `budget`, `iphone`). Options are environment variables:
 
-Each run replaces `node_modules/.tmp/profile/`, which contains the instrumented build and `results.json`. Save results elsewhere before rerunning. The public build uses `npm run build` and excludes the probe. For a baseline comparison use the same profiler and dependency versions with the earlier application source.
+| Variable | Effect |
+| --- | --- |
+| `RUNS=3` | Repeat and report medians |
+| `ROOT=<dir>` | Build and measure another checkout |
+| `RAF_CAP=30` | Imitate Low Power Mode |
+| `SOFTWARE=1` | Render without a GPU |
+| `SHOTS=1` | Save map, close-up and night screenshots |
+| `CPU_PROFILE=1` | Save a CPU trace (affects timing) |
+| `CHANNEL=msedge` | Use Edge |
+
+Each run replaces `node_modules/.tmp/profile/`. The public build has no probe.

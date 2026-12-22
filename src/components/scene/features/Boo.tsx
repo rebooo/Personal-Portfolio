@@ -5,11 +5,10 @@ import { booPins, nightFactor, useWorldStore } from '../../../state/useWorldStor
 import { motionScale, sceneDt, sceneTime, smoothstep01 } from '../motion';
 import { hash01 } from '../../../data/hash';
 import type { Vec3 } from '../voxel';
-import { b, useParts } from './Figure';
+import { b, litMaterial, useParts } from './Figure';
 import { PieceMesh } from '../FigureBatches';
 
-const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, emissive: 0xa9b4ff, emissiveIntensity: 0.2 });
-const plain = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+const cloth = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0xa9b4ff, emissiveIntensity: 0.2 });
 
 /**
  * Boo, the ghost in Reboo. One hides on every island: tucked out of sight, up for a careful look every few seconds,
@@ -29,6 +28,7 @@ export function Boo({ id, pos, peek, yaw, bath = false }: { id: string; pos: Vec
       hem: [b([-0.13, 0, 0.09], [0.09, 0.1, 0.09], fold), b([0, -0.015, 0.1], [0.09, 0.12, 0.09], sheet), b([0.13, 0, 0.09], [0.09, 0.1, 0.09], fold), b([-0.11, 0, -0.08], [0.1, 0.1, 0.1], sheet), b([0.11, 0, -0.08], [0.1, 0.1, 0.1], sheet)],
       face: [b([0.075, 0.27, 0.153], [0.05, 0.085, 0.01], ink), b([-0.075, 0.27, 0.153], [0.05, 0.085, 0.01], ink), b([0.088, 0.295, 0.16], [0.018, 0.022, 0.006], 0xffffff), b([-0.062, 0.295, 0.16], [0.018, 0.022, 0.006], 0xffffff), b([0.13, 0.205, 0.152], [0.05, 0.028, 0.008], 0xffa9b8), b([-0.13, 0.205, 0.152], [0.05, 0.028, 0.008], 0xffa9b8), b([0, 0.205, 0.153], [0.03, 0.03, 0.01], ink)],
       arm: [b([0.02, 0, 0.03], [0.08, 0.07, 0.1], sheet)],
+      flame: [b([0, 0, 0], [0.09, 0.11, 0.09], 0xffd27a)],
       lantern: [b([0, 0.11, 0], [0.012, 0.1, 0.012], 0x5a4a55), b([0, 0.06, 0], [0.12, 0.02, 0.12], 0x5a4a55), b([0, -0.07, 0], [0.12, 0.02, 0.12], 0x5a4a55)],
     };
   });
@@ -130,16 +130,13 @@ export function Boo({ id, pos, peek, yaw, bath = false }: { id: string; pos: Vec
     <group ref={root}>
       {cast(parts.body)}
       <group ref={hem}>{cast(parts.hem)}</group>
-      <PieceMesh geometry={parts.face} material={plain} />
+      <PieceMesh geometry={parts.face} material={litMaterial} />
       <group ref={armL} position={[0.17, 0.2, 0.05]}>{cast(parts.arm)}</group>
       <group ref={armR} position={[-0.21, 0.2, 0.05]}>
         {cast(parts.arm)}
         <group ref={lamp} position={[-0.02, -0.13, 0.12]}>
           {cast(parts.lantern)}
-          <mesh raycast={() => null}>
-            <boxGeometry args={[0.09, 0.11, 0.09]} />
-            <meshBasicMaterial color="#ffd27a" toneMapped={false} />
-          </mesh>
+          <PieceMesh geometry={parts.flame} material={litMaterial} />
         </group>
       </group>
     </group>

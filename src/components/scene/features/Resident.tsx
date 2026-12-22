@@ -34,7 +34,7 @@ const EYES = 0x1b1b1f;
 
 const WALK_SPEED = 0.42; // world units / s
 const STRIDE = 8.5; // rad / s of the leg swing at full walk
-const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0 });
+const material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 /** Spacing (world units along his route) of the upcoming positions published for the follow camera (≈ 0.8 s each). */
 const FUTURE_STEP = 0.35;

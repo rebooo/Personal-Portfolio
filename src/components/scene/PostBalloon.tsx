@@ -47,7 +47,7 @@ const contact = chunks.find(c => c.category === 'contact');
 
 /** A distant courier on the sky layer. It recedes out of frame on close inspection. */
 export function PostBalloon() {
-  const mesh = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>>(null);
+  const mesh = useRef<THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>>(null);
   const geometry = useMemo(airMail, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const hovered = useRef(false);
@@ -78,6 +78,6 @@ export function PostBalloon() {
       e.stopPropagation();
       useWorldStore.getState().select(contact.id);
     }}>
-    <meshStandardMaterial vertexColors roughness={1} emissive="#ff9940" />
+    <meshLambertMaterial vertexColors emissive="#ff9940" />
   </mesh>;
 }

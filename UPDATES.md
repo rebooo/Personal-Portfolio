@@ -18,6 +18,22 @@
 - Merged "Above the Weather" into `main` and deployed it to reboo.win; updated the handoff and README to match.
 - Shipped the adaptive quality and profiling work to reboo.win; README now documents `npm run profile` and [PERFORMANCE.md](PERFORMANCE.md).
 
+Phone quality and smoothness:
+
+- Restored sharp resolution, sun shadows, painted terrain, turf, antialiasing and particles on phones and laptops.
+- Stopped treating every iPhone as a budget phone, and stopped mistaking a 30 Hz Low Power Mode display for a slow scene.
+- Replaced the 20 FPS idle with 60, easing to an even 30 after 20 seconds without input.
+- Fixed tiers for the whole visit; load now lowers resolution in small steps, recovers by itself, and gives it back if it did not help.
+- Painted the sky and mist once per brush stroke into a small texture.
+- Computed cloud heights, walls and self-shadow once per block instead of once per corner.
+- Merged each island's terrain, props, grass, vines, lava and lanterns into one draw below the `high` tier.
+- Baked lamplight into the islands below the `high` tier.
+- Fitted the shadow map to the sun's height and simplified its filter.
+- Drew all bridges in one call, trimmed figure batches, and skipped small features on off-screen islands.
+- Extended the profiler with GPU time, idle rate, an iPhone profile, a 30 Hz mode and comparison of other checkouts, and rewrote [PERFORMANCE.md](PERFORMANCE.md) with new results.
+- Restored resolution recovery on untouched pages, matched lantern colours across tiers and sharpened the software tier.
+- Updated the handoff's cloud sea note and pushed the phone quality and smoothness work to reboo.win.
+
 "Above the Weather":
 
 - Replaced the separate cloud bands with a rolling voxel cloud sea that catches the islands' shadows and hides their roots.

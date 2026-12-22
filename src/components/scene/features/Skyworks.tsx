@@ -34,7 +34,7 @@ export function Mill({ pos }: { pos: Vec3 }) {
     if (mesh.current) mesh.current.rotation.z = 0.68 - 0.35 * t + 0.13 * Math.sin(t * 0.94);
   });
   return <mesh position={pos} geometry={geo} ref={mesh} castShadow receiveShadow raycast={() => null}>
-    <meshStandardMaterial vertexColors roughness={1} />
+    <meshLambertMaterial vertexColors />
   </mesh>;
 }
 

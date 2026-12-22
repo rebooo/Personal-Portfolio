@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
-import type { Graphics } from './components/scene/quality';
+import { classifyGraphics, type Graphics } from './components/scene/graphics';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { BooLayer } from './components/ui/BooLayer';
 import { ChunkDrawer } from './components/ui/ChunkDrawer';
@@ -24,9 +24,7 @@ function detectGraphics(): Graphics | null {
     const debug = gl.getExtension('WEBGL_debug_renderer_info');
     const renderer = debug ? String(gl.getParameter(debug.UNMASKED_RENDERER_WEBGL)) : '';
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    if (/swiftshader|llvmpipe|software rasterizer|microsoft basic render/i.test(renderer)) return 'software';
-    if (/intel.*(?:uhd|iris|hd graphics)|radeon\(tm\) graphics/i.test(renderer)) return 'integrated';
-    return 'default';
+    return classifyGraphics(renderer);
   } catch {
     return null;
   }

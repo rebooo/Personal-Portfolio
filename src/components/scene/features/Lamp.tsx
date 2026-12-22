@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { useQuality } from '../quality';
+import { HIGH, useQuality } from '../quality';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { nightFactor } from '../../../state/useWorldStore';
@@ -37,7 +37,7 @@ function fans() {
 /** The lighthouse lamp: it wakes with the dusk and sweeps the sea all night, warming whatever it passes. */
 export function Lamp({ pos }: { pos: Vec3 }) {
   const turn = useRef<THREE.Group>(null);
-  const lights = useQuality() >= 3;
+  const lights = useQuality() === HIGH;
   const light = useRef<THREE.PointLight>(null);
   const flare = useRef<THREE.Group>(null);
   const geometry = useMemo(fans, []);
@@ -77,7 +77,9 @@ export function Lamp({ pos }: { pos: Vec3 }) {
     material.uniforms.uPower.value = (0.04 + 0.37 * n) * (1 - smoothstep01((facing - 0.72) / 0.2));
     if (flare.current) {
       flare.current.quaternion.copy(camera.quaternion);
-      flare.current.scale.setScalar(0.001 + (0.5 + 1.5 * n) * smoothstep01((facing - 0.86) / 0.13));
+      const open = smoothstep01((facing - 0.86) / 0.13);
+      flare.current.visible = open > 0;
+      flare.current.scale.setScalar(0.001 + (0.5 + 1.5 * n) * open);
     }
     if (light.current) light.current.intensity = (1.5 + 15 * n) * (1 + 0.06 * motionScale.current * Math.sin(sceneTime.current * 2.3));
   });

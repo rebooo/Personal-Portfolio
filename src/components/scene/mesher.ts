@@ -54,10 +54,13 @@ class Builder {
   uv: number[] = [];
   rim: number[] = [];
   turf: number[] = [];
+  /** Merged land only: light from the island's own lamps, and how a vertex moves (`KIND` in the third slot). */
+  lamp: number[] = [];
+  sway: number[] = [];
   idx: number[] = [];
   vertexCount = 0;
 
-  build(withGlowAttrs: boolean, directional = false): THREE.BufferGeometry | null {
+  build(withGlowAttrs: boolean): THREE.BufferGeometry | null {
     if (this.vertexCount === 0) return null;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.pos), 3));
@@ -73,27 +76,10 @@ class Builder {
       g.setAttribute('aRim', new THREE.BufferAttribute(new Uint8Array(this.rim), 4));
       g.setAttribute('aTurf', new THREE.BufferAttribute(new Uint16Array(this.turf), 4, true));
     }
-    if (directional) {
-      // A fixed, orthographic viewing direction applies to the entire mesh. Store four index ranges
-      // without copying vertices. At an axis crossing use the complete range to allow for island tilt.
-      const full = this.idx.length;
-      const ranges = [{ start: 0, count: full }];
-      for (const x of [-1, 1]) {
-        for (const z of [-1, 1]) {
-          const start = this.idx.length;
-          for (let i = 0; i < full; i += 6) {
-            const n = this.idx[i] * 3;
-            if (this.nor[n + 1] === 0 && (
-              (this.nor[n] * x === -127 && this.nor[n + 2] === 0) ||
-              (this.nor[n + 2] * z === -127 && this.nor[n] === 0)
-            )) continue;
-            for (let j = 0; j < 6; j++) this.idx.push(this.idx[i + j]);
-          }
-          ranges.push({ start, count: this.idx.length - start });
-        }
-      }
-      g.userData.ranges = ranges;
-      g.setDrawRange(0, full);
+    if (this.sway.length) {
+      g.setAttribute('aLamp', new THREE.BufferAttribute(new Uint16Array(this.lamp), 3, true));
+      g.setAttribute('aSway', new THREE.BufferAttribute(new Float32Array(this.sway), 3));
+      this.ranges(g);
     }
     g.setIndex(
       this.vertexCount > 65535
@@ -103,6 +89,42 @@ class Builder {
     g.computeBoundingSphere();
     return g;
   }
+
+  /**
+   * One orthographic viewing direction applies to a whole island, so most hidden faces can be skipped before they
+   * reach the GPU: an index range per quadrant of the compass (plus one for the axes, where an island's tilt could show
+   * either side), and one for the shadow pass. Three draws the BACK of front-sided meshes into a shadow map, so that one
+   * leaves out the tops, and the grass and vines, which cast none.
+   */
+  private ranges(g: THREE.BufferGeometry) {
+    const { idx, nor, sway } = this;
+    const full = idx.length;
+    const pick = (keep: (x: number, y: number, z: number, vertex: number) => boolean) => {
+      const start = idx.length;
+      for (let i = 0; i < full; i += 6) {
+        const v = idx[i];
+        if (keep(nor[v * 3], nor[v * 3 + 1], nor[v * 3 + 2], v)) for (let j = 0; j < 6; j++) idx.push(idx[i + j]);
+      }
+      return { start, count: idx.length - start };
+    };
+    const ranges = [pick((_x, y) => y !== -127)];
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) ranges.push(pick((x, y, z) => y !== -127 && x * sx !== -127 && z * sz !== -127));
+    }
+    g.userData.ranges = ranges;
+    g.userData.shadow = pick((_x, y, _z, v) => y !== 127 && sway[v * 3 + 2] <= 0);
+  }
+}
+
+/** What a vertex of the merged land is part of: a painted voxel, a still box, grass in the wind, a hanging vine, or
+ * something that shines by itself (lava and lamp caps, lantern glass and runes). */
+export const KIND = { voxel: -1, box: 0, flora: 1, vine: 2, glow: 3, glowBox: 4 } as const;
+
+/** Everything an island folds into its one opaque mesh besides the voxels. */
+export interface Land {
+  boxes: { boxes: readonly DecorBox[]; kind: number; extras?: readonly [number, number][] }[];
+  /** Appends the lamplight arriving at a point (x, y, z) facing (nx, ny, nz), as three 16-bit fractions. */
+  lampAt: (out: number[], x: number, y: number, z: number, nx: number, ny: number, nz: number) => void;
 }
 
 /** Grass, moss and leaves: anything green enough to hang over the edge of what it grows on. */
@@ -119,7 +141,7 @@ export interface MeshedGrid {
  * normals), ONE for the emissive voxels (lava / magma / glowing caps) and ONE translucent water geometry.
  * Only faces whose neighbouring cell is empty are emitted (opaque voxels also show their face towards water).
  */
-export function meshGrid(grid: VoxelGrid, paint = true, staticBoxes?: readonly DecorBox[]): MeshedGrid {
+export function meshGrid(grid: VoxelGrid, land?: Land): MeshedGrid {
   const solid = new Builder();
   const glow = new Builder();
   const water = new Builder();
@@ -132,10 +154,9 @@ export function meshGrid(grid: VoxelGrid, paint = true, staticBoxes?: readonly D
         if (cls === CELL_EMPTY) continue;
         const hex = grid.col[grid.idx(i, k, j)];
         const [r, g, b] = linearRGB(hex);
-        const out = cls === CELL_SOLID ? solid : cls === CELL_GLOW ? glow : water;
+        const out = cls === CELL_SOLID || (land && cls === CELL_GLOW) ? solid : cls === CELL_GLOW ? glow : water;
 
         for (const f of FACES) {
-          if (staticBoxes && cls === CELL_SOLID && f.n[1] < 0) continue;
           const ni = i + f.n[0];
           const nk = k + f.n[1];
           const nj = j + f.n[2];
@@ -164,7 +185,7 @@ export function meshGrid(grid: VoxelGrid, paint = true, staticBoxes?: readonly D
 
           const base = out.vertexCount;
           // Side faces store their uv with v pointing up, whichever way the face winds.
-          const painted = paint && cls === CELL_SOLID;
+          const painted = cls === CELL_SOLID;
           const swap = f.u[1] !== 0;
           const open = (axis: [number, number, number], s: number) => (grid.opaque(i + axis[0] * s, k + axis[1] * s, j + axis[2] * s) ? 0 : 1);
           const rim = !painted ? null : swap
@@ -179,7 +200,7 @@ export function meshGrid(grid: VoxelGrid, paint = true, staticBoxes?: readonly D
           for (let c = 0; c < 4; c++) {
             if (rim) {
               out.uv.push(swap ? CORNERS[c][1] : CORNERS[c][0], swap ? CORNERS[c][0] : CORNERS[c][1]);
-              out.rim.push(...rim);
+              out.rim.push(rim[0], rim[1], rim[2], rim[3]);
               out.turf.push(unorm(turf[0]), unorm(turf[1]), unorm(turf[2]), unorm(turf[3]));
             }
             const a = CORNERS[c][0];
@@ -188,10 +209,25 @@ export function meshGrid(grid: VoxelGrid, paint = true, staticBoxes?: readonly D
             let py = k + (f.n[1] > 0 ? 1 : 0) + a * f.u[1] + bb * f.v[1];
             const pz = j + (f.n[2] > 0 ? 1 : 0) + a * f.u[2] + bb * f.v[2];
             if (cls === CELL_WATER && py === k + 1) py = k + WATER_TOP;
-            out.pos.push((px - half) * VOXEL, py * VOXEL, (pz - half) * VOXEL);
+            const x = (px - half) * VOXEL;
+            const y = py * VOXEL;
+            const z = (pz - half) * VOXEL;
+            out.pos.push(x, y, z);
+            if (painted && land) {
+              land.lampAt(out.lamp, x, y, z, f.n[0], f.n[1], f.n[2]);
+              out.sway.push(0, 0, KIND.voxel);
+            } else if (land && cls === CELL_GLOW) {
+              const ph = grid.phase[grid.idx(i, k, j)];
+              out.uv.push(0, 0);
+              out.rim.push(0, 0, 0, 0);
+              out.turf.push(0, 0, 0, 0);
+              out.lamp.push(0, 0, 0);
+              // Neighbouring cracks never blink in unison, unless the lava stream says when.
+              out.sway.push(Number.isNaN(ph) ? (i * 0.8 + j * 0.6 + k * 0.5) * VOXEL : ph, 0, KIND.glow);
+            }
             out.nor.push(f.n[0] * 127, f.n[1] * 127, f.n[2] * 127);
             out.col.push(unorm(r * ao[c]), unorm(g * ao[c]), unorm(b * ao[c]));
-            if (cls === CELL_GLOW) {
+            if (cls === CELL_GLOW && !land) {
               out.centre.push((i + 0.5 - half) * VOXEL, (k + 0.5) * VOXEL, (j + 0.5 - half) * VOXEL);
               const ph = grid.phase[grid.idx(i, k, j)];
               if (Number.isNaN(ph)) out.phase.push(0, 0);
@@ -206,11 +242,11 @@ export function meshGrid(grid: VoxelGrid, paint = true, staticBoxes?: readonly D
       }
     }
   }
-  if (!paint && staticBoxes) appendBoxes(solid, staticBoxes, true);
-  return { solid: solid.build(false, !!staticBoxes), glow: glow.build(true), water: water.build(false) };
+  for (const { boxes, kind, extras } of land?.boxes ?? []) appendBoxes(solid, boxes, extras, { kind, lampAt: land!.lampAt });
+  return { solid: solid.build(false), glow: glow.build(true), water: water.build(false) };
 }
 
-function appendBoxes(out: Builder, boxes: readonly DecorBox[], packed: boolean, extras?: readonly [number, number][]) {
+function appendBoxes(out: Builder, boxes: readonly DecorBox[], extras?: readonly [number, number][], land?: { kind: number; lampAt: Land['lampAt'] }) {
   const { pos, nor, col, idx } = out;
   const sway: number[] = [];
   let vc = out.vertexCount;
@@ -232,11 +268,6 @@ function appendBoxes(out: Builder, boxes: readonly DecorBox[], packed: boolean, 
     };
     for (const f of FACES) {
       const n = xf(f.n[0], f.n[1], f.n[2]);
-      if (packed) {
-        // A top-down orbit cannot see downward-facing horizontal surfaces. No shadow pass uses this mesh.
-        if (n[1] < -0.99999) continue;
-        for (let i = 0; i < 3; i++) n[i] = Math.round(n[i] * 127);
-      }
       for (let c = 0; c < 4; c++) {
         const a = CORNERS[c][0] - 0.5;
         const bb = CORNERS[c][1] - 0.5;
@@ -244,10 +275,22 @@ function appendBoxes(out: Builder, boxes: readonly DecorBox[], packed: boolean, 
         const ly = (f.n[1] * 0.5 + a * f.u[1] + bb * f.v[1]) * bx.s[1];
         const lz = (f.n[2] * 0.5 + a * f.u[2] + bb * f.v[2]) * bx.s[2];
         const q = xf(lx, ly, lz);
-        pos.push(bx.p[0] + q[0], bx.p[1] + q[1], bx.p[2] + q[2]);
+        const x = bx.p[0] + q[0];
+        const y = bx.p[1] + q[1];
+        const z = bx.p[2] + q[2];
+        pos.push(x, y, z);
+        if (land) {
+          nor.push(Math.round(n[0] * 127), Math.round(n[1] * 127), Math.round(n[2] * 127));
+          col.push(unorm(r), unorm(g), unorm(b));
+          out.uv.push(0, 0);
+          out.rim.push(0, 0, 0, 0);
+          out.turf.push(0, 0, 0, 0);
+          land.lampAt(out.lamp, x, y, z, n[0], n[1], n[2]);
+          out.sway.push(extras?.[bi][0] ?? 0, extras?.[bi][1] ?? 0, land.kind);
+          continue;
+        }
         nor.push(n[0], n[1], n[2]);
-        if (packed) col.push(unorm(r), unorm(g), unorm(b));
-        else col.push(r, g, b);
+        col.push(r, g, b);
         if (extras) sway.push(extras[bi][0], extras[bi][1]);
       }
       idx.push(vc, vc + 1, vc + 2, vc, vc + 2, vc + 3);
@@ -262,7 +305,7 @@ function appendBoxes(out: Builder, boxes: readonly DecorBox[], packed: boolean, 
 export function boxesGeometry(boxes: readonly DecorBox[], extras?: readonly [number, number][]): THREE.BufferGeometry | null {
   if (boxes.length === 0) return null;
   const out = new Builder();
-  const sway = appendBoxes(out, boxes, false, extras);
+  const sway = appendBoxes(out, boxes, extras);
   const { pos, nor, col, idx, vertexCount: vc } = out;
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));

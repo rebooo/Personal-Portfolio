@@ -1,6 +1,7 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
+import { batchedDepth } from './shadows';
 
 interface Piece {
   node: THREE.Group;
@@ -18,9 +19,11 @@ function makeBatch(pieces: Piece[]) {
   const mesh = new THREE.BatchedMesh(pieces.length, vertices, indices, material);
   const ids = new Map(geometries.map(g => [g, mesh.addGeometry(g)]));
   for (const piece of pieces) mesh.addInstance(ids.get(piece.geometry)!);
-  mesh.frustumCulled = false; // Each piece is culled individually by BatchedMesh.
+  // A few dozen boxes each: sending them all is cheaper than testing every limb and re-uploading the draw list per pass.
+  mesh.frustumCulled = mesh.perObjectFrustumCulled = false;
   mesh.sortObjects = false;
   mesh.castShadow = shadow;
+  mesh.customDepthMaterial = batchedDepth;
   mesh.renderOrder = order;
   mesh.raycast = () => {};
   return { mesh, pieces };

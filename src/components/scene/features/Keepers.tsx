@@ -5,7 +5,8 @@ import { nightFactor } from '../../../state/useWorldStore';
 import { cubeCloudGeometry } from '../mesher';
 import { motionScale, sceneTime, smoothstep01 } from '../motion';
 import type { KeeperKind, Vec3 } from '../voxel';
-import { Part, Person, b, emptyRig, personParts, useParts, type Rig } from './Figure';
+import { PieceMesh } from '../FigureBatches';
+import { Part, Person, b, emptyRig, personParts, useParts, type Rig, litMaterial } from './Figure';
 
 /**
  * The neighbours. Each island is looked after by someone with one small job, done in an unhurried loop on the shared
@@ -32,6 +33,7 @@ function Smith() {
     });
     return {
       ...base,
+      eyes: [b([0, 0, 0], [0.12, 0.035, 0.01], 0x8ff4e4)],
       // A lamp-glass visor instead of a face.
       head: [
         b([0, 0.1, 0], [0.22, 0.19, 0.2], brass), b([0, 0.205, 0], [0.16, 0.03, 0.16], iron), b([0, 0.24, 0], [0.03, 0.06, 0.03], iron),
@@ -39,7 +41,7 @@ function Smith() {
       ],
     };
   });
-  const eyes = useRef<THREE.Mesh>(null);
+  const eyes = useRef<THREE.Group>(null);
   const sparks = useMemo(() => cubeCloudGeometry(12, (n) => [(n * 0.618) % 1, (n * 0.3719) % 1, (n * 0.7548) % 1, n / 12]), []);
   const sparkMat = useMemo(
     () =>
@@ -86,18 +88,9 @@ function Smith() {
   return (
     <>
       <Person rig={rig} parts={parts} />
-      <SmithEyes eyes={eyes} />
+      <group ref={eyes} position={[0, 0.56, 0.135]}><PieceMesh geometry={parts.eyes} material={litMaterial} /></group>
       <mesh geometry={sparks} material={sparkMat} position={[0, 0.6, 0.5]} frustumCulled={false} raycast={() => null} />
     </>
-  );
-}
-
-function SmithEyes({ eyes }: { eyes: React.RefObject<THREE.Mesh | null> }) {
-  return (
-    <mesh ref={eyes} position={[0, 0.56, 0.135]} raycast={() => null}>
-      <boxGeometry args={[0.12, 0.035, 0.01]} />
-      <meshBasicMaterial color="#8ff4e4" toneMapped={false} />
-    </mesh>
   );
 }
 
@@ -114,7 +107,7 @@ const REACH = 0.27;
 function Player() {
   const rig = useRef<Rig>(emptyRig());
   const stick = useRef<THREE.Group>(null);
-  const pads = useRef<(THREE.Mesh | null)[]>([]);
+  const pads = useRef<(THREE.Group | null)[]>([]);
   const parts = useParts(() => ({
     ...personParts({ skin: 0xc98f66, hair: 0x5a2f4a, top: 0x7a5bd0, trim: 0x5a3fa8, legs: 0x3a4a78, shoes: 0xf6ead2,
       onHead: [b([0.115, 0.11, 0], [0.035, 0.09, 0.09], 0xffc64d), b([-0.115, 0.11, 0], [0.035, 0.09, 0.09], 0xffc64d), b([0, 0.222, 0], [0.25, 0.028, 0.045], 0xffc64d)],
@@ -126,6 +119,8 @@ function Player() {
       b([0, 0.26, 0.15], [0.34, 0.035, 0.035], 0x8d93a8), b([0, 0.26, -0.15], [0.34, 0.035, 0.035], 0x8d93a8), b([0.155, 0.26, 0], [0.035, 0.035, 0.3], 0x8d93a8), b([-0.155, 0.26, 0], [0.035, 0.035, 0.3], 0x8d93a8),
       b([0, 0.525, 0], [0.36, 0.035, 0.36], 0xffc64d), b([0, 0.565, 0], [0.38, 0.055, 0.38], 0xf14a61),
     ],
+    padA: [b([0, 0, 0], [0.11, 0.05, 0.11], 0xffbc69)],
+    padB: [b([0, 0, 0], [0.11, 0.05, 0.11], 0x69e0d8)],
     stick: [b([0, 0.06, 0], [0.05, 0.13, 0.05], INK), b([0, 0.15, 0], 0.11, 0xffc64d)],
   }));
   useFrame(() => {
@@ -166,10 +161,9 @@ function Player() {
       <group position={[0, HIP - 0.22 * SIZE, 0]} scale={SIZE}><Person rig={rig} parts={parts} /></group>
       <group ref={stick} position={[0.32, COUNTER, REACH]}><Part geometry={parts.stick} /></group>
       {[-0.24, -0.38].map((x, i) => (
-        <mesh key={x} ref={(m) => { pads.current[i] = m; }} position={[x, COUNTER + 0.022, REACH]} raycast={() => null}>
-          <boxGeometry args={[0.11, 0.05, 0.11]} />
-          <meshBasicMaterial color={i ? '#69e0d8' : '#ffbc69'} toneMapped={false} />
-        </mesh>
+        <group key={x} ref={(g) => { pads.current[i] = g; }} position={[x, COUNTER + 0.022, REACH]}>
+          <PieceMesh geometry={i ? parts.padB : parts.padA} material={litMaterial} />
+        </group>
       ))}
     </>
   );
@@ -281,7 +275,7 @@ function Owl() {
         <Part geometry={parts.head} />
         <group ref={eyes} position={[0, 0.095, 0.11]}>
           <mesh geometry={parts.eyes} material={glow} raycast={() => null} />
-          <Part geometry={parts.pupils} shadow={false} />
+          <Part geometry={parts.pupils} />
         </group>
       </group>
     </>

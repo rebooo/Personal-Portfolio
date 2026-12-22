@@ -45,7 +45,7 @@ export function Flora({ geometry }: { geometry: THREE.BufferGeometry }) {
 }
 
 const pennantMaterial = (() => {
-  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 });
+  const m = new THREE.MeshLambertMaterial({ vertexColors: true });
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, wind);
     shader.vertexShader = shader.vertexShader
