@@ -2,6 +2,8 @@
 
 ## 2026-12-21
 
+- Lowered the cloud sea by another world unit for more clearance below the islands and updated its documented height.
+
 - Lowered the cloud sea by 0.75 world units to expose more of the floating islands.
 - Accelerated the waterfall, softened its moving foam streaks and turned existing drops into splashes at the mist line.
 - Gave the pond stronger travelling ripples on the reduced-motion-aware scene clock.
