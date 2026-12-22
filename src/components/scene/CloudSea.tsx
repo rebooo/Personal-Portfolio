@@ -3,7 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { daylight } from './daylight';
 import { allLayouts } from './layout';
-import { sceneTime } from './motion';
+import { motionScale, sceneTime } from './motion';
 import { skyLayers } from './skyLayers';
 import { texturePass } from './pass';
 import { PAINTED, airUniforms, paintedAir } from './Sky';
@@ -217,6 +217,7 @@ export function CloudSea() {
       uHeights: { value: billows() },
       uCell: { value: 1 },
       uTime: { value: 0 },
+      uBob: { value: 0 },
       HOR: airUniforms.HOR,
       aspect: airUniforms.aspect,
       uAir: paintedAir,
@@ -249,7 +250,7 @@ export function CloudSea() {
           '#include <common>',
           /* glsl */ `#include <common>
           uniform sampler2D uForm, uWalls;
-          uniform float uAlongX, HOR, uCell;
+          uniform float uAlongX, HOR, uCell, uTime, uBob;
           uniform vec4 uPatch;
           uniform vec2 uMirror;
           varying float vRise, vHollow, vShut, vTop;
@@ -274,7 +275,10 @@ export function CloudSea() {
           /* glsl */ `
           vec4 clip = projectionMatrix * viewMatrix * vec4(cell.x * uCell, ${F(level)}, cell.y * uCell, 1.);
           float up = clip.y * .5 + .5;
-          float h = terrace(form.x);
+          // Bob after terracing so even flat tops float smoothly. World coordinates keep the phase stable on pan.
+          vec2 xz = cell * uCell;
+          float phase = dot(xz, vec2(.16, .11)) + sin(dot(xz, vec2(-.09, .15)));
+          float h = terrace(form.x) + uBob * sin(uTime * .48 + phase);
           vRise = form.x;
           vHollow = form.w;
           vShut = walls.z;
@@ -347,6 +351,7 @@ export function CloudSea() {
     geometry.instanceCount = p.count;
     if (import.meta.env.DEV) (window as unknown as { __sea?: number }).__sea = p.count;
     uniforms.uTime.value = sceneTime.current;
+    uniforms.uBob.value = 0.1 * motionScale.current;
     uniforms.uKey.value = Math.max(0.35, (daylight.sunI * (daylight.sun.r + daylight.sun.g + daylight.sun.b)) / 3);
     uniforms.uTop.value = Math.max(0.12, daylight.dir.y);
     field.render(gl, p.across, p.count / p.across);

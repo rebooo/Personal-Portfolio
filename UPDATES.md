@@ -1,5 +1,9 @@
 # Project updates
 
+## 2026-12-22
+
+- Added a slow, staggered float to the cloud sea that settles when reduced motion is enabled.
+
 ## 2026-12-21
 
 - Lowered the cloud sea by another world unit for more clearance below the islands and updated its documented height.
