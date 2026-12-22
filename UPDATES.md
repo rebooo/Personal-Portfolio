@@ -2,6 +2,11 @@
 
 ## 2026-12-21
 
+- Lowered the cloud sea by 0.75 world units to expose more of the floating islands.
+- Accelerated the waterfall, softened its moving foam streaks and turned existing drops into splashes at the mist line.
+- Gave the pond stronger travelling ripples on the reduced-motion-aware scene clock.
+- Documented cloud clearance and water animation in the README.
+
 - Added five adaptive quality tiers with display pixel budgets, hardware hints and sustained frame-time checks.
 - Limited MSAA to high-end starts and scaled shadow resolution and refresh rates down to zero on low tiers.
 - Kept emissive lights while trimming point lights, terrain shaders and optional particles on smaller devices.

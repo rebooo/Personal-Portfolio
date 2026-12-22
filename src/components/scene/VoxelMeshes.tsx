@@ -216,7 +216,7 @@ const glowDecorMaterial = (() => {
 })();
 
 const waterUniforms = { uTime: { value: 0 } };
-/** Translucent pond water with a faint, slow brightness shimmer (driven by the frozen-able scene clock). */
+/** Translucent pond water with travelling ripples on the shared scene clock. */
 const waterMaterial = (() => {
   const m = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -236,8 +236,9 @@ const waterMaterial = (() => {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        float shimmer = sin(vWater.x * 3.3 + uTime * 1.3) * sin(vWater.y * 2.9 - uTime) + 0.5 * sin((vWater.x + vWater.y) * 5.5 + uTime * 1.8);
-        diffuseColor.rgb *= 1.0 + 0.09 * shimmer;
+        float shimmer = sin(vWater.y * 5.2 - uTime * 2.8 + sin(vWater.x * 3.3 + uTime * 1.3))
+                      + 0.5 * sin((vWater.y - vWater.x) * 5.5 - uTime * 2.1);
+        diffuseColor.rgb *= 1.0 + 0.14 * shimmer;
         diffuseColor.a *= 1.0 + 0.06 * shimmer;`,
       );
   };

@@ -1,7 +1,7 @@
 import { sceneExtents } from './layout';
 
 /** Height of the cloud sea (world units). Islands ride above it; their deepest roots reach under. */
-export const SEA_LEVEL = -4.6;
+export const SEA_LEVEL = -5.35;
 
 /**
  * Altitude layers of the sky, derived from the REAL extents of the generated archipelago (per-chunk elevation, tallest

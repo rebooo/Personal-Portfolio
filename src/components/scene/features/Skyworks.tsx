@@ -77,13 +77,16 @@ export function Spillway({ pos, fall }: { pos: Vec3; fall: number }) {
         void main() {
           seed = fract(aRnd.w);
           drop = step(1., aRnd.w);
-          float lengthY = fall - (5.8 - aRnd.z) * .22 + .11 * sin(time * 3.2 + seed * 6.28);
+          float lengthY = fall + .45 - (5.8 - aRnd.z) * .12 + .11 * sin(time * 3.2 + seed * 6.28);
           vec3 p = position * vec3(.105, lengthY, .1);
           p.y -= lengthY * .5;
           if (drop > .5) {
-            float age = fract(time * (1.12 + .28 * seed) + seed);
-            p = position * vec3(.088, .2, .088) * (1. - age * age);
-            p.y -= lengthY + age * (1.6 + .82 * age);
+            // Reuse the drops for short outward splash arcs at the mist line.
+            float age = fract(time * (1.3 + .5 * seed) + seed);
+            float arc = 4. * age * (1. - age);
+            p = position * vec3(.085, .13, .085) * arc;
+            p.xz += normalize(aRnd.xy) * age * (.45 + .4 * seed);
+            p.y += .65 - fall + arc * (.65 + .6 * seed);
           }
           p.xz += aRnd.xy * vec2(.105, .1);
           depth = -p.y;
@@ -94,11 +97,15 @@ export function Spillway({ pos, fall }: { pos: Vec3; fall: number }) {
         uniform float time, night;
         varying float depth, seed, shade, drop;
         void main() {
-          float flow = depth - time * (2.45 + seed * .8);
+          // Compress the travel coordinate with depth so the current accelerates.
+          float travel = depth / (1. + .035 * depth);
+          float flow = travel - time * (3.55 + .65 * seed);
           float ripple = sin(flow * 4.2 + seed * 6.28);
-          float glint = fract(flow * .53 + seed * 2.7);
-          vec3 water = mix(vec3(.09,.65,.81), vec3(.36,.9,1.), seed + .12 * ripple) * shade;
-          if (glint < .075 || depth < .08 + seed * .2 || drop > .5) water = vec3(.83,1.,1.);
+          float streak = abs(fract(flow * .49 + seed * 2.7) - .5);
+          float foam = 1. - smoothstep(.018, .085 + .045 * seed, streak);
+          float lip = 1. - smoothstep(.06, .24, depth - .06 * ripple);
+          vec3 water = mix(vec3(.09,.65,.81), vec3(.36,.9,1.), .8 * seed + .1 + .22 * ripple) * shade;
+          water = mix(water, vec3(.83,1.,1.), max(drop, max(lip, foam)));
           gl_FragColor = vec4(water * mix(vec3(1.),vec3(.44,.76,.95),night),1.);
         }`} />
   </mesh></>;
