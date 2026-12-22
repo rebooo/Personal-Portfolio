@@ -57,7 +57,6 @@ function Curtain() {
     if (c.all > 40) return;
     if (c.all++ === 0) c.start = performance.now();
     c.smooth = dt < 0.05 ? c.smooth + 1 : 0;
-    if (c.all <= 4) advanceArrival(80 + c.all * 4);
     if (c.smooth >= 4 || c.all === 40 || performance.now() - c.start >= 1200) {
       c.all = 99;
       useWorldStore.getState().setSceneReady(true);

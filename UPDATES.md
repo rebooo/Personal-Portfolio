@@ -2,6 +2,11 @@
 
 ## 2026-12-22
 
+- Restyled the loading screen with an 18-cell experience bar, a floating voxel envelope, pixel lettering and blocky sunset clouds that sink as the visitor climbs.
+- Made loading progress glide between real milestones with compositor transitions and removed the four in-frame warm-up steps that made it hop.
+- Cleared the loading sign before the sky fades so the cloud banks dissolve into the real cloud sea without text over the islands.
+- Added short loading stage names after 1.2 seconds and moved the reload link into the same row to avoid layout shifts.
+- Kept the loader still and on exact milestones under reduced motion, and rechecked failed, stalled and late downloads in Chrome.
 - Moved the loading screen into the initial HTML and inlined the stylesheet through Vite for first paint.
 - Added a pixel envelope and an accessible progress bar driven by app, map, renderer and frame milestones.
 - Preserved the camera and island entrance timing, removed the loader after its fade and skipped motion when requested.
