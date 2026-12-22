@@ -3,6 +3,7 @@ import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { chunks } from '../../data/loadChunks';
 import { useWorldStore } from '../../state/useWorldStore';
+import { advanceArrival } from '../ui/arrival';
 import { CameraRig } from './CameraRig';
 import { ChunkTile } from './ChunkTile';
 import { Birds } from './Birds';
@@ -56,6 +57,7 @@ function Curtain() {
     if (c.all > 40) return;
     if (c.all++ === 0) c.start = performance.now();
     c.smooth = dt < 0.05 ? c.smooth + 1 : 0;
+    if (c.all <= 4) advanceArrival(80 + c.all * 4);
     if (c.smooth >= 4 || c.all === 40 || performance.now() - c.start >= 1200) {
       c.all = 99;
       useWorldStore.getState().setSceneReady(true);
@@ -90,6 +92,7 @@ export default function WorldCanvas({ graphics }: { graphics: Graphics }) {
       // stencil: the owner's see-through outline (features/Resident.tsx) masks itself out of his body.
       // Phones resolve multisampling inside the tile, so smooth edges cost them little. Only software rendering skips it.
       gl={{ antialias: tier > 0, stencil: true, toneMapping: THREE.LinearToneMapping }}
+      onCreated={() => advanceArrival(80)}
       onPointerMissed={() => select(null)}
       aria-label="Interactive 3D map of portfolio islands"
     >

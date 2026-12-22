@@ -209,9 +209,28 @@ button, a { cursor: pointer; }
 .boo-card .stamp { width: 30px; height: 30px; }
 .boo-card button { margin: 12px 2px 2px; }
 
-/* ── Arrival and the no-WebGL fallback ── */
-.arrival { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; pointer-events: none; background: linear-gradient(#2f569f, #7d83c9 34%, #f0a094 62%, #ffd592 82%, #ffdcae); }
-.arrival p { font: 600 17px/1 var(--font-pixel); color: #fffdf2; text-shadow: 0 1px 8px #2a214866; }
+/* ── Arrival and the map fallback ── */
+#arrival {
+  position: fixed; inset: 0; z-index: 40; display: grid; place-content: center; justify-items: center;
+  background: linear-gradient(#2f569f, #7d83c9 34%, #f0a094 62%, #ffd592 82%, #ffdcae);
+  color: var(--ink); font: 700 16px/1.4 var(--font-pixel); text-align: center;
+}
+#arrival svg { margin-bottom: 18px; }
+#arrival [role=progressbar] {
+  width: min(232px, 74vw); height: 8px; margin-top: 14px; background: var(--board);
+  box-shadow: 0 -3px, 0 3px, -3px 0, 3px 0;
+}
+#arrival i {
+  display: block; height: 100%; background: var(--gold); box-shadow: inset 0 2px #ffe9a8;
+  transform-origin: left; transform: scaleX(.1); transition: transform .55s cubic-bezier(.2,.65,.3,1);
+}
+@starting-style { #arrival [aria-valuenow="10"] i { transform: scaleX(0); } }
+/* Ease into the two download stages, then catch up quickly as frames arrive. */
+#arrival [aria-valuenow="10"] i, #arrival [aria-valuenow="30"] i { transition-duration: 1.6s; }
+#arrival[data-done] { pointer-events: none; }
+#arrival[data-done] i { transition-duration: .18s; }
+#arrival a { text-decoration: underline; }
+
 .paper-sky { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(#2f569f, #7d83c9 34%, #f0a094 62%, #ffd592 82%); }
 :root[data-hour=night] .paper-sky { background: linear-gradient(#060b25, #121e4d 45%, #2c3a78 75%, #5a5fa2); }
 .directory { width: min(88%, 380px); padding: 34px 26px 26px; text-align: center; }

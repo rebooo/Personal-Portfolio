@@ -14,9 +14,33 @@
       content="Explore Jimmy He’s projects, experience and milestones across a floating world of voxel islands."
     />
     <meta name="theme-color" content="#243853" />
+    <!-- Vite inlines the styles so the loader can paint without waiting for a second request. -->
+    <style>@import "/src/index.css";</style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="arrival">
+      <svg width="60" height="42" viewBox="0 0 20 14" fill="currentColor" aria-hidden="true" shape-rendering="crispEdges">
+        <path d="M1 0h18v1h1v12h-1v1H1v-1H0V1h1z"/>
+        <path fill="#fff4dc" d="M1 1h18v11H1z"/>
+        <path fill="#efb67a" d="M1 11h18v2H1z"/>
+        <path d="M1 2h3v2h3v2h6V4h3V2h3v1h-2v2h-3v2H6V5H3V3H1z"/>
+        <path fill="#dc4a3f" d="M8 5h4v4H8z"/>
+      </svg>
+      <span id="arrival-label">Coming up through the clouds</span>
+      <div role="progressbar" aria-labelledby="arrival-label" aria-valuenow="10"><i></i></div>
+      <a hidden href="">Taking too long? Reload Sky Post</a>
+    </div>
+    <script>
+      // Keep a way back even if the application script itself never arrives.
+      {
+        const arrival = document.getElementById('arrival');
+        arrival.dataset.timer = setTimeout(() => {
+          arrival.querySelector('[role=progressbar]').hidden = true;
+          arrival.querySelector('a').hidden = false;
+        }, 12000);
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

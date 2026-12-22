@@ -2,6 +2,12 @@
 
 ## 2026-12-22
 
+- Moved the loading screen into the initial HTML and inlined the stylesheet through Vite for first paint.
+- Added a pixel envelope and an accessible progress bar driven by app, map, renderer and frame milestones.
+- Preserved the camera and island entrance timing, removed the loader after its fade and skipped motion when requested.
+- Opened Projects after six seconds of visible map loading or a failed map import, with late map recovery.
+- Added a reload link if the app script takes more than twelve seconds to start.
+- Documented startup in the handoff and checked desktop, throttled mobile, reduced motion and failed or stalled requests in Chrome.
 - Added a slow, staggered float to the cloud sea that settles when reduced motion is enabled.
 
 ## 2026-12-21
@@ -28,6 +34,7 @@
 - Added a Playwright production profiler and documented the performance results and scene workflow.
 - Merged "Above the Weather" into `main` and deployed it to reboo.win; updated the handoff and README to match.
 - Shipped the adaptive quality and profiling work to reboo.win; README now documents `npm run profile` and [PERFORMANCE.md](PERFORMANCE.md).
+- Added a full-detail rule for reports, reviews and audits to the agent handoff.
 
 Phone quality and smoothness:
 
