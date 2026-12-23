@@ -168,7 +168,11 @@ export function FrameDriver({ tier, children }: { tier: number; children: ReactN
     motion.addEventListener('change', wake);
     document.addEventListener('visibilitychange', wake);
     gl.domElement.addEventListener('webglcontextrestored', wake);
-    wake();
+    // Give the browser a paint between canvas creation and the first shader-heavy draw.
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      wake();
+    });
     return () => {
       unsubscribe();
       for (const event of events) window.removeEventListener(event, wake);

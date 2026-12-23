@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { IslandLight } from '../FigureBatches';
 import { HIGH, useQuality } from '../quality';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -40,7 +41,7 @@ export function CampfireFlames({ pos }: { pos: Vec3 }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
   const mat = useRef<THREE.MeshBasicMaterial>(null);
   const lights = useQuality() === HIGH;
-  const light = useRef<THREE.PointLight>(null);
+  const power = useRef(0);
   const dummy = useMemo(() => new THREE.Object3D(), []);
 
   useLayoutEffect(() => {
@@ -67,7 +68,7 @@ export function CampfireFlames({ pos }: { pos: Vec3 }) {
     }
     m.instanceMatrix.needsUpdate = true;
     mat.current?.color.setScalar(0.9 + 0.5 * n);
-    if (light.current) light.current.intensity = n * (6 + ms * Math.sin(t * 9) * 0.8);
+    if (lights) power.current = n * (6 + ms * Math.sin(t * 9) * 0.8);
   });
 
   return (
@@ -76,7 +77,7 @@ export function CampfireFlames({ pos }: { pos: Vec3 }) {
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial ref={mat} toneMapped={false} />
       </instancedMesh>
-      {lights && <pointLight ref={light} position={[0, 0.7, 0]} color="#ff9a3c" intensity={0} distance={6} decay={2} />}
+      {lights && <IslandLight power={power} position={[0, 0.7, 0]} color="#ff9a3c" distance={6} />}
     </group>
   );
 }
@@ -87,12 +88,12 @@ export function CampfireFlames({ pos }: { pos: Vec3 }) {
 export function LanternGlow({ pos }: { pos: Vec3 }) {
   const glow = useRef<THREE.MeshBasicMaterial>(null);
   const lights = useQuality() === HIGH;
-  const light = useRef<THREE.PointLight>(null);
+  const power = useRef(0);
   useFrame(() => {
     const n = nightFactor.current;
     const f = 1 + 0.08 * motionScale.current * flicker(sceneTime.current);
     glow.current?.color.setScalar((0.75 + 0.7 * n) * f);
-    if (light.current) light.current.intensity = (0.4 + 6.6 * n) * f;
+    if (lights) power.current = (0.4 + 6.6 * n) * f;
   });
   if (!lights) return null; // Folded into the island: see `stillLamps`.
   return (
@@ -101,7 +102,7 @@ export function LanternGlow({ pos }: { pos: Vec3 }) {
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial ref={glow} color="#ffd27a" toneMapped={false} />
       </mesh>
-      {lights && <pointLight ref={light} position={[0, 1.1, 0]} color="#ffc46b" intensity={0} distance={6} decay={2} />}
+      {lights && <IslandLight power={power} position={[0, 1.1, 0]} color="#ffc46b" distance={6} />}
     </group>
   );
 }
@@ -236,14 +237,14 @@ const FURNACE_BOXES: DecorBox[] = [
 export function FurnaceGlow({ pos, rotY }: { pos: Vec3; rotY: number }) {
   const glow = useRef<THREE.MeshBasicMaterial>(null);
   const lights = useQuality() === HIGH;
-  const light = useRef<THREE.PointLight>(null);
+  const power = useRef(0);
   const geometry = useMemo(() => boxesGeometry(FURNACE_BOXES)!, []);
   useEffect(() => () => geometry.dispose(), [geometry]);
   useFrame(() => {
     const n = nightFactor.current;
     const f = 1 + 0.16 * motionScale.current * flicker(sceneTime.current * 1.3);
     glow.current?.color.setScalar((0.85 + 0.6 * n) * f);
-    if (light.current) light.current.intensity = (0.25 + 4.5 * n) * f;
+    if (lights) power.current = (0.25 + 4.5 * n) * f;
   });
   if (!lights) return null;
   return (
@@ -251,7 +252,7 @@ export function FurnaceGlow({ pos, rotY }: { pos: Vec3; rotY: number }) {
       <mesh geometry={geometry} frustumCulled={false} raycast={() => null}>
         <meshBasicMaterial ref={glow} vertexColors toneMapped={false} />
       </mesh>
-      {lights && <pointLight ref={light} position={[0, 0.1, 0.5]} color="#ff8a3a" intensity={0} distance={5} decay={2} />}
+      {lights && <IslandLight power={power} position={[0, 0.1, 0.5]} color="#ff8a3a" distance={5} />}
     </group>
   );
 }

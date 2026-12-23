@@ -97,9 +97,11 @@ export function ChunkTile({ chunk, index }: Props) {
       rise.visible = true;
     } else {
       // Own clock, on clamped frames and only once the scene is really on screen, so a slow first frame skips nothing.
-      startTime.current = (startTime.current ?? 0) + (useWorldStore.getState().sceneReady ? sceneDt.current * 1000 : 0);
+      const ready = useWorldStore.getState().sceneReady;
+      startTime.current = (startTime.current ?? 0) + (ready ? sceneDt.current * 1000 : 0);
       const elapsed = startTime.current - index * STAGGER_MS;
-      rise.visible = elapsed >= 0;
+      // Draw each island's materials under the opaque arrival sky, before the stagger can expose a cold shader.
+      rise.visible = !ready || elapsed >= 0;
       const p = Math.min(1, Math.max(0, elapsed / RISE_MS));
       riseY = -RISE_FROM * (1 - easeOutCubic(p));
       blend = smoothstep01((elapsed - RISE_MS) / (BOB_BLEND_S * 1000));

@@ -1,0 +1,271 @@
+/* First paint, before React. All artwork travels in the same response as the HTML. */
+#arrival {
+  position: fixed; inset: 0; z-index: 40; overflow: hidden;
+  display: grid; place-items: center; padding-bottom: 3vh;
+  color: #fff6d8; font: 400 16px/20px Silkscreen, monospace; text-align: center;
+}
+.arrival-sky {
+  --sun-x: 76%; --sun-y: 66%;
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 38% 42% at var(--sun-x) var(--sun-y), #fff2a9 0%, #ffb16480 36%, transparent 82%),
+    linear-gradient(#4651a8, #7579ce 20%, #b78bca 38%, #f59aa0 53%, #ffae7f 66%, #ffd28c 77%, #ffe9aa);
+}
+.arrival-sky > *, .cloud-bank { position: absolute; background-size: 100% 100%; }
+.sunset {
+  width: min(8vw, 12vh); aspect-ratio: 1; left: var(--sun-x); top: var(--sun-y); translate: -50% -50%;
+  background: #fffbd4; box-shadow: 0 0 0 1vmin #fff6b64d, 0 0 0 2.5vmin #ffec9240, 0 0 7vmin 4vmin #ffeb88a6;
+}
+.cirrus { inset: 0; background-image: url("./sky.svg?inline"); }
+.flock { top: 41%; left: 71%; width: 5vw; aspect-ratio: 20 / 11; background-image: url("./flock.svg?inline"); }
+.wisp { aspect-ratio: 4.2; background-image: url("./wisp.svg?inline"); }
+.wisp-west { left: -3%; top: 17%; width: min(21vw, 36vh); opacity: .72; }
+.wisp-east { right: 4%; top: 25%; width: min(17vw, 28vh); scale: -1 1; opacity: .85; }
+.wisp-near { left: 58%; top: 7%; width: min(34vw, 60vh); opacity: .5; }
+.outpost {
+  width: min(10vw, 17vh); aspect-ratio: 70 / 57; left: 19%; top: 43%; translate: -50% -50%;
+  background-image: url("./post-office.svg?inline");
+}
+.horizon { inset: 71% 0 -9%; background-image: url("./horizon.svg?inline"); }
+.cloud-bank { bottom: -12%; width: 56%; }
+.cloud-bank::before { content: ""; display: block; height: 100%; background: var(--bank) 0 0 / 100% 100%; }
+.west { left: 0; height: 55%; --bank: url("./west.svg?inline"); }
+.east { right: 0; height: 50%; --bank: url("./east.svg?inline"); }
+
+/* Air rushing down past the basket. */
+.motes { position: absolute; inset: 0; }
+.motes i {
+  position: absolute; top: var(--y); left: var(--x); width: 3px; height: 15px;
+  background: linear-gradient(transparent, #fff6d8 70%); opacity: .55;
+}
+.motes i:nth-child(1) { --x: 11%; --y: 34%; --fall: 3.4s; --from: -.9s; }
+.motes i:nth-child(2) { --x: 29%; --y: 14%; --fall: 2.5s; --from: -1.7s; height: 21px; }
+.motes i:nth-child(3) { --x: 67%; --y: 62%; --fall: 3s; --from: -2.2s; }
+.motes i:nth-child(4) { --x: 83%; --y: 47%; --fall: 2.2s; --from: -.4s; height: 24px; }
+.motes i:nth-child(5) { --x: 94%; --y: 12%; --fall: 3.8s; --from: -3s; }
+
+/* Two hillsides of cloud wait beyond the sides, already painted. Together they cover the screen for the change of scene.
+   Each overlaps the centre by 38% of its width, deeper than any notch its edge has within view. */
+.canopy {
+  --w: max(84vw, 66vh); --mirror: 1;
+  position: absolute; top: -32vh; height: 148vh; width: var(--w); left: calc(50vw - .62 * var(--w));
+  background: url("./canopy.svg?inline") 0 0 / 100% 100%;
+  transform: translate3d(calc(-50vw - 39%), -15vh, 0);
+}
+.canopy-east {
+  left: calc(50vw - .38 * var(--w)); top: -46vh; height: 176vh; /* stretched, so the two edges never match */
+  transform: translate3d(calc(50vw + 39%), -15vh, 0) scaleX(-1);
+}
+
+/* Give each row its final size even when the parser has only reached the balloon. */
+.arrival-sign {
+  --u: 4px; --b: 5px; --title: 420px; --rise: 8vh;
+  position: relative; display: grid; grid-template-columns: var(--title); justify-items: center; align-items: center;
+  grid-template-rows: calc(88 * var(--b)) calc(var(--title) * 16 / 70) 26px 20px;
+  row-gap: 20px;
+}
+.ascent { width: calc(64 * var(--b)); height: 100%; }
+.mail-balloon { position: relative; height: 100%; transform-origin: 50% 35%; }
+/* The bee sits 11 art pixels above the balloon's own 64 x 88 box, so it adds nothing to the layout. */
+.mail-balloon::before {
+  content: ""; position: absolute; inset: calc(-11 * var(--b)) 0 0;
+  background: url("./mail-balloon.svg?inline") center / 100% 100% no-repeat;
+}
+.mail-balloon::after {
+  content: ""; position: absolute; left: 50%; top: 71.6%; width: 46%; aspect-ratio: 1; translate: -50% -50%;
+  background: radial-gradient(closest-side, #fff3b0e6, #ffc25c80 34%, #ff9a4a33 64%, transparent); opacity: .7;
+}
+#arrival-label {
+  position: relative; width: var(--title); height: 100%; overflow: hidden; text-indent: 100%; white-space: nowrap;
+  background: url("./sky-post.svg?inline") center / contain no-repeat;
+}
+#arrival small, #arrival a { grid-row: 4; grid-column: 1; white-space: nowrap; font: inherit; }
+#arrival small { width: min(320px, 100vw); height: 100%; position: relative; }
+#arrival small > span, #arrival a { background: #392447; box-shadow: 0 2px #392447, 0 -2px #392447; }
+#arrival small > span { position: absolute; inset: 0; width: fit-content; margin-inline: auto; padding-inline: 10px; }
+/* Drawn, because even an inlined font can miss the first paint and leave an empty plate that then changes width. */
+#arrival small > .first-caption {
+  width: 330px; padding: 0; overflow: hidden; text-indent: 100%;
+  background: #392447 url("./caption.svg?inline") right / 330px 20px no-repeat;
+}
+#arrival small [aria-hidden] { opacity: 0; }
+#arrival a { position: relative; padding: 10px 12px; text-decoration: underline; text-underline-offset: 6px; }
+
+/* A recessed brass rail with fixed dividers. Slide the leading edge so the glint never stretches. */
+#arrival [role=progressbar] {
+  --at: 28; --edge: #392447; --cell: calc(var(--u) * 5);
+  position: relative; width: calc(var(--cell) * 16 - 2px); height: calc(var(--u) * 4); overflow: hidden;
+  background: linear-gradient(#382349 24%, #53335d 24% 80%, #694568 80%);
+  box-shadow: 0 0 0 3px var(--edge), 0 -3px 0 3px #ffe5a3, 0 3px 0 3px #b75b4a,
+    -3px 0 0 3px #ffc371, 3px 0 0 3px #ffc371, 0 -6px 0 3px var(--edge), 0 6px 0 3px var(--edge),
+    -6px 0 0 3px var(--edge), 6px 0 0 3px var(--edge), 0 0 0 6px var(--edge), 0 9px 0 3px #6e365a4d;
+}
+#arrival [role=progressbar]::after {
+  content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(var(--cell) - 2px), #392447bf 0 var(--cell));
+}
+#arrival [role=progressbar] i {
+  position: relative; display: block; height: 100%; overflow: hidden;
+  background: linear-gradient(90deg, transparent 87%, #fff89980 97%, #fffbd7 99%),
+    linear-gradient(#fff9b1 24%, #ffcf48 24% 63%, #ffa02c 63% 81%, #ef712c 81%);
+  box-shadow: 4px 0 12px #ffba42a6;
+  transform: translateX(calc(var(--at) * 1% - 100%));
+}
+#arrival [role=progressbar] i::before {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(110deg, transparent 35%, #fff9cb99 44%, #fff9cb99 47%, transparent 47% 49%, #fff9cb80 49% 51%, transparent 51%);
+}
+
+/* Two stray glints high in the periwinkle. */
+.cirrus::before, .cirrus::after {
+  content: ""; position: absolute; width: 3px; height: 3px; background: #fffac6;
+  box-shadow: -3px 0 #fffac6, 3px 0 #fffac6, 0 -3px #fffac6, 0 3px #fffac6, 0 -6px #ffe397, 0 6px #ffe397, 0 0 10px 3px #ffcf8080;
+}
+.cirrus::before { top: 14%; left: 24%; }
+.cirrus::after { top: 22%; right: 27%; }
+
+@keyframes twinkle { to { opacity: .22; transform: scale(.55); } }
+/* Everything outside the balloon sinks: slowly far away, quickly up close. */
+@keyframes sink { from { transform: translate3d(0, var(--start), 0); } to { transform: translate3d(0, var(--end), 0); } }
+@keyframes pass { from { transform: translate3d(0, -45vh, 0); } to { transform: translate3d(0, 110vh, 0); } }
+@keyframes gust {
+  from { transform: translate3d(0, -60vh, 0); opacity: 0; }
+  30%, 70% { opacity: .55; }
+  to { transform: translate3d(0, 60vh, 0); opacity: 0; }
+}
+/* The sign and balloon rise together. The balloon also swells upward from its basket (12% is half the lost height),
+   so the pilot never dips behind the title however early the load ends. */
+@keyframes rise { from { transform: translate3d(0, var(--rise), 0); } }
+@keyframes climb { from { transform: translate3d(0, 12%, 0) scale(.76); } }
+@keyframes buoy {
+  from { transform: translate3d(-1%, .9%, 0) rotate(-1.1deg); }
+  to { transform: translate3d(1%, -1.3%, 0) rotate(1.1deg); }
+}
+@keyframes burn {
+  0%, 100% { opacity: .5; transform: scale(.88); }
+  18% { opacity: 1; transform: scale(1.12); }
+  34% { opacity: .75; transform: scale(1); }
+  46% { opacity: .95; transform: scale(1.08); }
+}
+@keyframes polish { from { transform: translateX(-65%); } 65%, to { transform: translateX(80%); } }
+
+@media (prefers-reduced-motion: no-preference) {
+  .cirrus::before { animation: twinkle 1.3s ease-in-out infinite alternate; }
+  .cirrus::after { animation: twinkle 1.7s -.8s ease-in-out infinite alternate; }
+  .cirrus, .outpost, .flock, .horizon, .cloud-bank::before { animation: sink 9s cubic-bezier(.12,.6,.3,1) both; }
+  .cirrus { --start: -1.5vh; --end: 1vh; }
+  .outpost { --start: -7vh; --end: 3vh; }
+  .flock { --start: -5vh; --end: 2vh; }
+  .horizon { --start: -7vh; --end: 1vh; }
+  .west::before { --start: -11.5vh; --end: 3vh; }
+  .east::before { --start: -9vh; --end: 2vh; }
+  .wisp { animation: pass 26s -8s linear infinite; }
+  .wisp-east { animation-duration: 34s; animation-delay: -11.5s; }
+  .wisp-near { animation-duration: 13s; animation-delay: -3s; }
+  .motes i { animation: gust var(--fall) var(--from) linear infinite; }
+  .canopy { will-change: transform; }
+  .arrival-sign { animation: rise 2.4s cubic-bezier(.2,.6,.3,1) both; }
+  .ascent { animation: climb 2.4s cubic-bezier(.2,.6,.3,1) both; }
+  .mail-balloon { animation: buoy 3.1s -1.55s ease-in-out infinite alternate; }
+  .mail-balloon::after { animation: burn 2.3s ease-in-out infinite; }
+  #arrival [role=progressbar] i { transition: transform var(--over, 4s) var(--pace, cubic-bezier(.08,.6,.1,1)); }
+  @starting-style { #arrival [role=progressbar] i { transform: translateX(-90%); } }
+  #arrival[data-done=map] [role=progressbar] i { transition: transform .28s cubic-bezier(.3,.4,.7,1); }
+  #arrival [role=progressbar] i::before { animation: polish 2s ease-in-out infinite; }
+  #arrival small [aria-hidden] { transition: opacity .12s; }
+  #arrival small span + span:not([aria-hidden]) { transition: opacity .16s .12s, transform .16s .12s; }
+  @starting-style { #arrival small span + span:not([aria-hidden]) { opacity: 0; transform: translateY(3px); } }
+}
+@media (prefers-reduced-motion: reduce) {
+  .motes, .canopy { display: none; }
+  #arrival [role=progressbar] i { transform: translateX(calc(var(--confirmed, 10) * 1% - 100%)); }
+}
+
+/* The way out, from data-done=map:
+     0–280ms    the bar fills
+     180–480ms  the banks sweep in from above while the old sky drops away
+     490ms      fully covered: the painted sky is dropped, leaving the ready world behind the banks
+     520–1160ms the banks part from the centre, down and outward, as the balloon shrinks into the height
+   The rest of the page moves with the separate translate and scale properties, so an early finish never cuts off the climb. */
+@keyframes surge { to { translate: 0 var(--surge); } }
+@keyframes covered { to { opacity: 0; } }
+@keyframes fall-away { to { translate: 0 9vh; opacity: 0; } }
+@keyframes lift-away {
+  18% { translate: 0 1.4vh; scale: 1.02; }
+  78% { opacity: 1; }
+  to { translate: 0 -34vh; scale: .16; opacity: 0; }
+}
+@keyframes part-clouds {
+  30.6% { transform: translate3d(0, 0, 0) scaleX(var(--mirror)); animation-timing-function: linear; }
+  34.7% { transform: translate3d(0, 0, 0) scaleX(var(--mirror)); animation-timing-function: cubic-bezier(.3,.25,.75,.8); }
+  to { transform: translate3d(var(--out), 58vh, 0) scaleX(var(--mirror)); }
+}
+@keyframes clear-sky { to { opacity: 0; } }
+#arrival[data-done] { pointer-events: none; }
+#arrival[data-done=fallback] { animation: clear-sky .2s ease-out forwards; }
+@media (prefers-reduced-motion: no-preference) {
+  #arrival[data-done=map] :is(.arrival-sky, .motes) { animation: covered 1ms .49s forwards; }
+  #arrival[data-done=map] .cloud-bank { --surge: 34vh; animation: surge .32s .18s ease-in forwards, covered 1ms .49s forwards; }
+  #arrival[data-done=map] .canopy {
+    --out: calc(-50vw - 39%);
+    animation: part-clouds .98s .18s cubic-bezier(.3,.5,.4,1) forwards;
+  }
+  #arrival[data-done=map] .canopy-east { --out: calc(50vw + 39%); --mirror: -1; }
+  #arrival[data-done=map] .ascent {
+    animation: climb 2.4s cubic-bezier(.2,.6,.3,1) both, lift-away .8s .28s cubic-bezier(.5,.05,.6,.9) forwards;
+  }
+  #arrival[data-done=map] .arrival-sign > :not(.ascent) { animation: fall-away .22s .28s ease-in forwards; }
+}
+
+/* Whole art pixels wherever the balloon fits. */
+@media (max-width: 950px), (max-height: 830px) { .arrival-sign { --b: 4px; --title: 350px; row-gap: 18px; } }
+@media (max-width: 950px), (max-height: 680px) { .arrival-sign { --u: 3px; } }
+@media (max-height: 680px) { .arrival-sign { --b: 3px; } }
+@media (max-width: 680px), (max-aspect-ratio: 4/5) {
+  .arrival-sign { --title: min(84vw, 350px); row-gap: 16px; }
+  .flock { top: 15%; left: 74%; width: 11vw; }
+  .outpost { top: 10%; left: 20%; width: min(21vw, 12vh); }
+  .wisp-west { top: 22%; left: -14%; width: 38%; }
+  .wisp-east { top: 32%; right: -8%; width: 30%; }
+  .wisp-near { left: 46%; width: 74%; }
+  .cirrus { inset-inline: -34%; }
+  .arrival-sky { --sun-x: 85%; --sun-y: 55%; }
+  .sunset { width: min(13vw, 8vh); }
+  .horizon { inset: 72% -45% -8%; }
+  .cloud-bank { width: 81%; }
+  .west { left: -25%; height: 42%; }
+  .east { right: -25%; height: 37%; }
+}
+@media (min-width: 681px) and (min-height: 1000px) { .arrival-sign { --u: 4px; --b: 6px; --title: 420px; row-gap: 20px; } }
+@media (max-width: 380px) { .arrival-sign { --b: 3px; } }
+@media (max-height: 500px) {
+  .arrival-sign { --u: 2px; --b: 2.25px; --title: 210px; --rise: 3vh; row-gap: 10px; }
+  .outpost { left: 17%; top: 38%; width: 21vh; }
+  .flock { top: 40%; left: 74%; width: 6vw; }
+}
+@media (max-height: 560px) { .arrival-sign { margin-top: calc(16 * var(--b)); } } /* headroom for the bee */
+@media (max-width: 380px), (max-height: 650px) { #arrival small > .first-caption { width: 220px; } } /* crops "Coming up" */
+@media (max-width: 330px) { .arrival-sign { --u: 2px; --title: 245px; } }
+
+/* A phone on its side: the balloon flies beside the sign. Its size follows the visible height, so browser bars shrink
+   the balloon and never push out the bar or the reload link. The caption keeps row 4, between two flexible rows. */
+@media (min-width: 520px) and (max-height: 380px) {
+  #arrival {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) max(3vh, env(safe-area-inset-bottom)) env(safe-area-inset-left);
+  }
+  .arrival-sign {
+    --u: 3px; --b: min(3px, (100dvh - 24px) / 99); --title: 280px;
+    height: calc(88 * var(--b)); gap: 16px 28px;
+    grid-template-columns: calc(64 * var(--b)) var(--title);
+    grid-template-rows: 1fr calc(var(--title) * 16 / 70) 26px 20px 1fr;
+  }
+  .ascent { grid-area: 1 / 1 / -1 / 2; }
+  #arrival-label { grid-area: 2 / 2; }
+  #arrival [role=progressbar] { grid-area: 3 / 2; }
+  #arrival small, #arrival a { grid-column: 2; }
+  #arrival small { width: 100%; }
+  #arrival a { translate: 0 4px; }
+  .outpost { left: 95.5%; top: 14%; width: 18vh; }
+  .flock { left: 47%; top: 14%; }
+}
+@media (min-width: 740px) and (max-height: 380px) { .arrival-sign { --u: 4px; --title: 350px; } }

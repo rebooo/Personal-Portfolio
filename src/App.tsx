@@ -64,7 +64,7 @@ export default function App() {
 
   useEffect(shellReady, []);
   useEffect(() => {
-    if (!loading) return dismissArrival();
+    if (!loading) return dismissArrival(sceneReady);
 
     // A suspended import or canvas may never produce a frame. Keep the map mounted
     // so a late response can still restore it without closing the visitor's list.

@@ -209,73 +209,7 @@ button, a { cursor: pointer; }
 .boo-card .stamp { width: 30px; height: 30px; }
 .boo-card button { margin: 12px 2px 2px; }
 
-/* ── Arrival and the map fallback ── */
-#arrival {
-  --u: 3px;
-  position: fixed; inset: 0; z-index: 40; overflow: hidden; display: grid; place-content: center; justify-items: center; padding-bottom: 5vh;
-  background: linear-gradient(#2f569f, #7d83c9 34%, #f0a094 62%, #ffd592 82%, #ffdcae);
-  color: var(--ink); font: 400 16px/1.25 Silkscreen, var(--font-pixel); text-align: center;
-}
-/* Fixed rows: a sign that is still arriving over the network, or waiting for its lettering, already sits in its final place. */
-#arrival { grid-template-rows: calc(var(--u) * 16 + 18px) 2.5em calc(var(--u) * 11 + 22px) 20px; align-items: start; }
-#arrival > * { position: relative; }
-#arrival > svg { width: calc(var(--u) * 22); height: calc(var(--u) * 16); margin-bottom: 18px; }
-#arrival-label { font-weight: 700; }
-
-/* A slot in the board: 18 cells like an experience bar. The fill slides under fixed dividers, so its bevel never stretches. */
-#arrival [role=progressbar] {
-  --at: 28; --i: var(--ink); --a: var(--board-hi); --b: var(--board); --u2: calc(var(--u) * 2); --u3: calc(var(--u) * 3);
-  width: calc(var(--u) * 71); height: calc(var(--u) * 5); margin: calc(12px + var(--u3)) 0 calc(10px + var(--u3)); overflow: hidden;
-  background: linear-gradient(#0000004d var(--u), #0000 var(--u)), var(--board);
-  box-shadow: 0 calc(var(--u) * -1) var(--i), 0 var(--u) var(--i), calc(var(--u) * -1) 0 var(--i), var(--u) 0 var(--i),
-    0 calc(var(--u2) * -1) var(--a), 0 var(--u2) var(--b), calc(var(--u2) * -1) 0 var(--a), var(--u2) 0 var(--b),
-    calc(var(--u) * -1) calc(var(--u) * -1) var(--a), var(--u) var(--u) var(--b), var(--u) calc(var(--u) * -1) var(--a), calc(var(--u) * -1) var(--u) var(--b),
-    0 calc(var(--u3) * -1) var(--i), 0 var(--u3) var(--i), calc(var(--u3) * -1) 0 var(--i), var(--u3) 0 var(--i),
-    calc(var(--u2) * -1) calc(var(--u2) * -1) var(--i), var(--u2) var(--u2) var(--i), var(--u2) calc(var(--u2) * -1) var(--i), calc(var(--u2) * -1) var(--u2) var(--i);
-}
-#arrival [role=progressbar]::after {
-  content: ''; position: absolute; inset: 0;
-  background: repeating-linear-gradient(90deg, #0000 0 var(--u3), var(--ink) var(--u3) calc(var(--u) * 4));
-}
-/* --at is where the fill is heading and --over how long it may take (ui/arrival.ts). Transitions keep moving while shaders compile.
-   Keep the curve's start gentle: a long task can hold back a new transition, and a steep one would then hop to catch up. */
-#arrival [role=progressbar] i {
-  display: block; height: 100%; background: linear-gradient(#ffe9a8 var(--u), var(--gold) var(--u) var(--u3), #dc9440 var(--u3));
-  transform: translateX(calc(var(--at) * 1% - 100%)); transition: transform var(--over, 4s) cubic-bezier(.3,.45,.5,1); will-change: transform;
-}
-@starting-style { #arrival [role=progressbar] i { transform: translateX(-100%); } }
-#arrival a { margin: -12px; padding: 12px; text-decoration: underline; text-underline-offset: 4px; }
-
-.arrival-sky { position: absolute !important; inset: 0; transition: transform .9s cubic-bezier(.4,0,.7,.4); }
-.arrival-sky > * { position: absolute; }
-.arrival-sky i { width: 168px; height: 54px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='168' height='54' viewBox='0 0 28 9' shape-rendering='crispEdges'%3E%3Cpath fill='%23e6c3d9' d='M0 9V6h3V4h4V1h7v2h4v1h6v2h4v3z'/%3E%3Cpath fill='%23bd9fd2' d='M0 9V7h4V6h3V4h6v1h5v2h6v1h4v1z'/%3E%3Cpath fill='%239a86c8' d='M0 9V8h28v1z'/%3E%3C/svg%3E"); }
-.arrival-sky i:nth-child(1) { left: calc(50% - min(39vw, 430px)); top: 15%; }
-.arrival-sky i:nth-child(2) { left: calc(50% + min(16vw, 300px)); top: 25%; scale: -1 1; opacity: .8; }
-.arrival-sky i:nth-child(3) { left: calc(50% + min(4vw, 40px)); top: 7%; opacity: .5; }
-.arrival-sky b { inset: 74% -60px -60px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='480' height='156' viewBox='0 0 80 26' shape-rendering='crispEdges'%3E%3Cpath fill='%23f7c3b4' transform='translate(0 0)' d='M0 8h2v1h2v-1h8v1h2v-1h2v-2h2v-1h4v-1h6v1h4v1h2v2h2v2h2v-1h8v-1h2v-2h2v-2h2v-1h2v-1h8v1h4v2h2v1h2v1h2v-1h6v1h2V26H0z'/%3E%3Cpath fill='%23dba6bb' transform='translate(0 1)' d='M0 8h2v1h2v-1h8v1h2v-1h2v-2h2v-1h4v-1h6v1h4v1h2v2h2v2h2v-1h8v-1h2v-2h2v-2h2v-1h2v-1h8v1h4v2h2v1h2v1h2v-1h6v1h2V26H0z'/%3E%3Cpath fill='%23cf9dbd' transform='translate(0 5)' d='M0 8h2v1h2v-1h8v1h2v-1h2v-2h2v-1h4v-1h6v1h4v1h2v2h2v2h2v-1h8v-1h2v-2h2v-2h2v-1h2v-1h8v1h4v2h2v1h2v1h2v-1h6v1h2V26H0z'/%3E%3Cpath fill='%23bb8dbf' transform='translate(0 12)' d='M0 8h2v1h2v-1h8v1h2v-1h2v-2h2v-1h4v-1h6v1h4v1h2v2h2v2h2v-1h8v-1h2v-2h2v-2h2v-1h2v-1h8v1h4v2h2v1h2v1h2v-1h6v1h2V26H0z'/%3E%3C/svg%3E") repeat-x 50% 0, linear-gradient(#0000 156px, #bb8dbf 156px); }
-.arrival-sky b:last-child { top: 83%; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='576' height='156' viewBox='0 0 96 26' shape-rendering='crispEdges'%3E%3Cpath fill='%23ffe6c4' transform='translate(0 0)' d='M0 5h8v1h2v1h2v1h2v1h2v1h2v-1h10v-2h2v-2h4v-1h2v-1h10v1h4v1h2v1h2v2h12v1h4v-1h2v-1h4v-1h8v1h6v-1h4v-1h2V26H0z'/%3E%3Cpath fill='%23f6c6b4' transform='translate(0 1)' d='M0 5h8v1h2v1h2v1h2v1h2v1h2v-1h10v-2h2v-2h4v-1h2v-1h10v1h4v1h2v1h2v2h12v1h4v-1h2v-1h4v-1h8v1h6v-1h4v-1h2V26H0z'/%3E%3Cpath fill='%23e5b0b4' transform='translate(0 5)' d='M0 5h8v1h2v1h2v1h2v1h2v1h2v-1h10v-2h2v-2h4v-1h2v-1h10v1h4v1h2v1h2v2h12v1h4v-1h2v-1h4v-1h8v1h6v-1h4v-1h2V26H0z'/%3E%3Cpath fill='%23d5a0ba' transform='translate(0 12)' d='M0 5h8v1h2v1h2v1h2v1h2v1h2v-1h10v-2h2v-2h4v-1h2v-1h10v1h4v1h2v1h2v2h12v1h4v-1h2v-1h4v-1h8v1h6v-1h4v-1h2V26H0z'/%3E%3C/svg%3E") repeat-x 50% 0, linear-gradient(#0000 156px, #d5a0ba 156px); }
-
-/* Everything above sinks a little, which reads as the visitor climbing. The nearer, the faster. */
-@keyframes arrival-climb { from { transform: translateY(calc(var(--sink) * -1)); } }
-@keyframes arrival-bob { to { transform: translateY(-6px); } }
-@keyframes arrival-step { from { opacity: 0; } }
-@media (prefers-reduced-motion: no-preference) {
-  #arrival > svg { animation: arrival-bob 1.5s ease-in-out infinite alternate; }
-  #arrival small { animation: arrival-step .3s 1.2s backwards; }
-  .arrival-sky > * { animation: arrival-climb 9s cubic-bezier(.2,.6,.4,1) backwards; }
-  .arrival-sky i { --sink: 40px; }
-  .arrival-sky i:nth-child(1) { --sink: 64px; }
-  .arrival-sky b { --sink: 26px; }
-  .arrival-sky b:last-child { --sink: 52px; }
-}
-/* The sign clears first, so its letters never ghost over the islands coming up behind. */
-#arrival[data-done] { pointer-events: none; }
-#arrival[data-done] > :not(.arrival-sky) { opacity: 0; transition: opacity .25s .24s; }
-#arrival[data-done] .arrival-sky { transform: translateY(16vh); }
-@media (prefers-reduced-motion: reduce) { #arrival [role=progressbar] { --at: 10; } }
-@media (max-width: 480px) { .arrival-sky i:nth-child(3) { display: none; } }
-@media (min-width: 768px) and (min-height: 600px) { #arrival { --u: 4px; font-size: 24px; } #arrival :is(small, a) { font-size: 16px; } }
-
+/* ── Map fallback ── */
 .paper-sky { position: absolute; inset: 0; display: grid; place-items: center; background: linear-gradient(#2f569f, #7d83c9 34%, #f0a094 62%, #ffd592 82%); }
 :root[data-hour=night] .paper-sky { background: linear-gradient(#060b25, #121e4d 45%, #2c3a78 75%, #5a5fa2); }
 .directory { width: min(88%, 380px); padding: 34px 26px 26px; text-align: center; }

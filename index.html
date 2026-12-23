@@ -20,21 +20,28 @@
   <body>
     <div id="root"></div>
     <div id="arrival">
-      <div class="arrival-sky" aria-hidden="true"><i></i><i></i><i></i><b></b><b></b></div>
-      <svg width="66" height="48" viewBox="0 0 22 16" fill="currentColor" aria-hidden="true" shape-rendering="crispEdges">
-        <path d="M1 2h18v1h1v12h-1v1H1v-1H0V3h1zM2 1h18v1h1v12h-1v1H2v-1H1V2h1zM3 0h18v1h1v12h-1v1H3v-1H2V1h1z"/>
-        <path fill="#ffd293" d="M3 1h17v1H3z"/>
-        <path fill="#ae6849" d="M20 2h1v11h-1z"/>
-        <path fill="#fff4dc" d="M1 3h18v10H1z"/>
-        <path fill="#efb67a" d="M1 13h18v2H1z"/>
-        <path d="M1 4h3v2h3v2h6V6h3V4h3v1h-2v2h-3v2H6V7H3V5H1z"/>
-        <path fill="#dc4a3f" d="M8 7h4v4H8z"/>
-        <path fill="#f4796a" d="M8 7h4v1H8z"/>
-      </svg>
-      <p id="arrival-label">Coming up <br />through the clouds</p>
-      <div role="progressbar" aria-labelledby="arrival-label" aria-valuenow="10"><i></i></div>
-      <small>Opening the post office</small>
-      <a hidden href="">Stuck? Reload Sky Post</a>
+      <div class="arrival-sky" aria-hidden="true">
+        <div class="sunset"></div>
+        <div class="cirrus"></div>
+        <div class="outpost"></div>
+        <div class="wisp wisp-west"></div>
+        <div class="wisp wisp-east"></div>
+        <div class="flock"></div>
+        <div class="horizon"></div>
+        <div class="wisp wisp-near"></div>
+      </div>
+      <div class="cloud-bank west" aria-hidden="true"></div>
+      <div class="cloud-bank east" aria-hidden="true"></div>
+      <div class="motes" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="canopy" aria-hidden="true"></div>
+      <div class="canopy canopy-east" aria-hidden="true"></div>
+      <div class="arrival-sign">
+        <div class="ascent" aria-hidden="true"><div class="mail-balloon"></div></div>
+        <p id="arrival-label">RE:SKY</p>
+        <div role="progressbar" aria-labelledby="arrival-label" aria-valuenow="10"><i></i></div>
+        <small><span class="first-caption">Coming up through the clouds</span></small>
+        <a hidden href="">Stuck? Reload RE:SKY</a>
+      </div>
     </div>
     <script>
       // Keep a way back even if the application script itself never arrives.

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { IslandLight } from '../FigureBatches';
 import { HIGH, useQuality } from '../quality';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -38,7 +39,7 @@ function fans() {
 export function Lamp({ pos }: { pos: Vec3 }) {
   const turn = useRef<THREE.Group>(null);
   const lights = useQuality() === HIGH;
-  const light = useRef<THREE.PointLight>(null);
+  const power = useRef(0);
   const flare = useRef<THREE.Group>(null);
   const geometry = useMemo(fans, []);
   const material = useMemo(
@@ -81,7 +82,7 @@ export function Lamp({ pos }: { pos: Vec3 }) {
       flare.current.visible = open > 0;
       flare.current.scale.setScalar(0.001 + (0.5 + 1.5 * n) * open);
     }
-    if (light.current) light.current.intensity = (1.5 + 15 * n) * (1 + 0.06 * motionScale.current * Math.sin(sceneTime.current * 2.3));
+    if (lights) power.current = (1.5 + 15 * n) * (1 + 0.06 * motionScale.current * Math.sin(sceneTime.current * 2.3));
   });
   return (
     <group position={pos}>
@@ -102,7 +103,7 @@ export function Lamp({ pos }: { pos: Vec3 }) {
           </mesh>
         ))}
       </group>
-      {lights && <pointLight ref={light} color="#ffd68a" distance={9} decay={1.8} />}
+      {lights && <IslandLight power={power} color="#ffd68a" distance={9} decay={1.8} />}
     </group>
   );
 }

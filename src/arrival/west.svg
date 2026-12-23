@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 92" preserveAspectRatio="none" shape-rendering="crispEdges">
+  <!-- Sunward edges of the high bank -->
+  <path fill="#fff2bf" d="M0 3h9v2h7v4h5v6h3v5h9v2h5v4h3v7h5v-2h7v-2h10v2h5v3h4v4h2v7h6v3h4v6h7v-2h8v2h5v4h3v6h10v-3h5v-2h12v2h6v3h3v4h8v3h9v21H0z"/>
+  <path fill="#ffcb96" d="M0 5h10v2h5v4h4v6h3v5h10v2h5v5h2v7h9v-3h6v-2h9v2h4v3h3v4h2v7h7v3h3v6h10v-2h6v2h5v4h2v6h13v-3h6v-2h9v2h6v3h2v4h9v3h10v19H0z"/>
+  <path fill="#f3a396" d="M0 9h8v3h5v5h2v7h8v2h8v3h3v9h5v4h7v-4h6v-2h10v3h5v5h2v6h8v4h2v5h8v-1h10v2h4v4h2v5h11v-1h8v-2h10v2h5v4h4v2h11v3h8v15H0z"/>
+  <path fill="#d7829d" d="M0 17h7v4h4v7h7v2h8v4h3v7h-5v3h12v4h8v-2h4v-4h9v2h5v4h2v7h9v4h3v6h10v-2h8v3h5v7h14v-2h12v2h7v4h9v4h19v11H0z"/>
+  <path fill="#ad70a5" d="M0 26h4v7h9v3h6v6h-5v2h4v4h12v5h9v4h9v-5h7v2h4v6h6v2h4v5h8v4h17v6h19v-1h8v2h7v6h20v8H0z"/>
+  <!-- A second, nearer shelf cuts across the base -->
+  <path fill="#ffd497" d="M0 49h12v-2h9v2h5v3h2v4h8v3h4v4h3v4h9v-3h6v-2h8v2h4v2h4v4h3v5h10v3h5v3h11v-3h5v-2h11v2h6v3h2v4h16v3h17v4H0z"/>
+  <path fill="#f29a93" d="M0 51h13v-2h7v2h5v3h2v4h8v3h3v4h3v4h13v-3h5v-2h6v2h4v2h3v4h3v5h10v3h5v3h15v-3h4v-2h9v2h5v3h2v4h17v3h18v2H0z"/>
+  <path fill="#c47aaa" d="M0 54h12v-2h5v3h5v6h10v3h3v8h8v3h11v-4h5v-3h6v3h4v4h3v6h10v2h5v3h22v-3h10v3h3v4h11v2H0z"/>
+  <path fill="#8c65a7" d="M0 60h14v3h3v5h9v2h4v5h-4v2h11v4h12v-3h9v-3h4v3h3v7h11v3h6v4H0z"/>
+  <path fill="#66599d" d="M0 69h10v4h6v6h6v3h7v4h9v4h14v-3h8v5H0z"/>
+  <path fill="#554f92" d="M0 78h7v5h8v3h3v6H0z"/>
+  <path fill="#ffe4b2" d="M26 20h5v1h-5zm17 19h9v1h-9zm23 15h8v1h-8zm45 14h9v1h-9zm-78-3h5v1h-5z"/>
+  <path fill="#ffb799" d="M6 36h9v2H6zm15 3h4v1h-4zm28 16h8v1h-8zm33 16h5v1h-5zm-64-8h8v1h-8z"/>
+</svg>

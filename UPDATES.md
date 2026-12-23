@@ -2,6 +2,27 @@
 
 ## 2026-12-22
 
+- Documented the RE:SKY cinematic arrival in README and named the loader SVGs in the handoff.
+- Drew a smiling visitor in a leather aviator cap, blue goggles and windblown scarf in the loading balloon’s basket, with a small pet penguin peeking over the rim beside them.
+- Changed the loading screen title from Sky Post to RE:SKY in the same pixel lettering, along with its accessible label and reload link.
+- Cleared both letters from the loading balloon, leaving a clean striped canopy.
+- Replaced the loading balloon’s aviator with a penguin.
+- Added an original blocky bee on the loading balloon’s brass cap.
+- Gave the loading bar a calmer pace when the app starts before the first paint, removing its opening leap on cold desktop loads.
+- Matched the loading bar's speed from stage to stage, removing the 13-point jump on slow phones when the map code arrives.
+- Raised the balloon and sign together, with the balloon growing from its basket so the pilot never starts behind the title.
+- Drew the first loading caption as an inlined SVG so its plate never paints empty or changes width.
+- Held stage names for a longer sustained wait and skipped ones delayed by the work they describe, so none flash just before the map opens.
+- Set the loading balloon beside its title, bar and caption on short landscape phones, sized to the visible height so browser bars and notches never hide the reload link.
+- Redrew the loading screen as a sunset ascent with a mail balloon, Sky Post lettering, a distant outpost and layered voxel clouds in inlined SVGs.
+- Added a climbing, swaying balloon with a flickering burner while clouds sink past at different depths and streaks of air rush down.
+- Replaced the loader fade with cloud banks that sweep over the screen and part to reveal the ready map as the balloon shrinks away.
+- Rebuilt the progress bar as a brass rail with a moving glint and a glide that starts quickly and slows before the next milestone.
+- Limited loading stage names to sustained waits and crossfaded between them.
+- Gave the Projects fallback a short plain fade without filling the bar or playing the map reveal.
+- Kept the new loader still under reduced motion, with confirmed progress only, no streaks or cloud reveal and immediate removal.
+- Made the loader inert on exit and removed it when its last animation ends or is cancelled, with a backup timer.
+- Moved the loader styles and artwork into `src/arrival/` and updated the handoff with its readiness and animation name rules.
 - Restyled the loading screen with an 18-cell experience bar, a floating voxel envelope, pixel lettering and blocky sunset clouds that sink as the visitor climbs.
 - Made loading progress glide between real milestones with compositor transitions and removed the four in-frame warm-up steps that made it hop.
 - Cleared the loading sign before the sky fades so the cloud banks dissolve into the real cloud sea without text over the islands.

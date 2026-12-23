@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 70 16" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fffef0"/>
+      <stop offset=".6" stop-color="#fff6d8"/>
+      <stop offset=".6" stop-color="#ffebbb"/>
+      <stop offset="1" stop-color="#ffdd98"/>
+    </linearGradient>
+    <path id="s" d="M1 0h5v1h1v2H5V2H2v2h4v1h1v4H6v1H1V9H0V7h2v1h3V6H1V5H0V1h1z"/>
+    <g id="type" fill-rule="evenodd">
+      <path d="M0 0h6v1h1v5h-1v2h1v2H5V8H4V7H2v3H0zm2 2v3h3V2z"/>
+      <!-- The colon shares the E’s path so its shading breaks at the same height. -->
+      <path d="M9 0h6v2h-4v2h3v2h-3v2h4v2H9zM17 1h2v2h-2zm0 6h2v2h-2z"/>
+      <use xlink:href="#s" x="21"/>
+      <path d="M30 0h2v4h1V3h1V2h1V0h2v3h-1v1h-1v2h1v1h1v3h-2V8h-1V7h-1V6h-1v4h-2z"/>
+      <path d="M39 0h2v3h1v1h2V3h1V0h2v4h-1v1h-1v1h-1v4h-2V6h-1V5h-1V4h-1z"/>
+    </g>
+  </defs>
+  <g transform="translate(11.5 1.5)">
+    <path fill="#35234f" d="M13 1h6v8h-6z"/>
+    <g stroke="#35234f" stroke-width="2.4" fill="#35234f">
+      <use xlink:href="#type" y="2.5"/>
+      <use xlink:href="#type" y="1"/>
+      <use xlink:href="#type"/>
+    </g>
+    <use xlink:href="#type" y="1.6" fill="#cf694e"/>
+    <use xlink:href="#type" y=".9" fill="#ffab5c"/>
+    <use xlink:href="#type" fill="url(#paper)"/>
+  </g>
+</svg>

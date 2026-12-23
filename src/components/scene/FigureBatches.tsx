@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from 'react';
 import { useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { batchedDepth } from './shadows';
@@ -29,12 +29,24 @@ function makeBatch(pieces: Piece[]) {
   return { mesh, pieces };
 }
 
-const Registry = createContext<{ pieces: Set<Piece>; dirty: boolean } | null>(null);
+interface Lamp {
+  node: THREE.Group;
+  light: THREE.PointLight;
+  power: RefObject<number>;
+}
+
+function visible(node: THREE.Object3D) {
+  let parent: THREE.Object3D | null = node;
+  while (parent?.visible) parent = parent.parent;
+  return !parent;
+}
+
+const Registry = createContext<{ pieces: Set<Piece>; lamps: Set<Lamp>; dirty: boolean } | null>(null);
 
 /** Retain the animation hierarchy, but send the poses for all limbs sharing a material in one batch. */
 export function FigureBatches({ children }: { children: ReactNode }) {
   const scene = useThree(s => s.scene);
-  const registry = useMemo(() => ({ pieces: new Set<Piece>(), dirty: true }), []);
+  const registry = useMemo(() => ({ pieces: new Set<Piece>(), lamps: new Set<Lamp>(), dirty: true }), []);
   useLayoutEffect(() => {
     let batches: ReturnType<typeof makeBatch>[] = [];
     const previous = scene.onBeforeRender;
@@ -47,6 +59,12 @@ export function FigureBatches({ children }: { children: ReactNode }) {
     // Three has already updated all world matrices here, including the bobbing parent islands.
     scene.onBeforeRender = function (...args) {
       previous.apply(this, args);
+      // Keep the point-light count constant as islands rise or leave the view. Changing it recompiles
+      // every lit material. The anchors ride their islands, but the lights live at the scene root.
+      for (const { node, light, power } of registry.lamps) {
+        light.matrixWorld.copy(node.matrixWorld);
+        light.intensity = visible(node) ? power.current : 0;
+      }
       if (registry.dirty) {
         release();
         registry.dirty = false;
@@ -63,10 +81,9 @@ export function FigureBatches({ children }: { children: ReactNode }) {
         if (!mesh.material.visible) continue;
         for (let i = 0; i < pieces.length; i++) {
           const { node } = pieces[i];
-          let parent: THREE.Object3D | null = node;
-          while (parent?.visible) parent = parent.parent;
-          mesh.setVisibleAt(i, !parent);
-          if (!parent) mesh.setMatrixAt(i, node.matrixWorld);
+          const shown = visible(node);
+          mesh.setVisibleAt(i, shown);
+          if (shown) mesh.setMatrixAt(i, node.matrixWorld);
         }
       }
     };
@@ -77,6 +94,34 @@ export function FigureBatches({ children }: { children: ReactNode }) {
     };
   }, [scene, registry]);
   return <Registry.Provider value={registry}>{children}</Registry.Provider>;
+}
+
+interface IslandLightProps {
+  power: RefObject<number>;
+  position?: [number, number, number];
+  color: string;
+  distance: number;
+  decay?: number;
+}
+
+export function IslandLight({ power, position, color, distance, decay = 2 }: IslandLightProps) {
+  const scene = useThree(s => s.scene);
+  const registry = useContext(Registry);
+  const ref = useRef<THREE.Group>(null);
+  useLayoutEffect(() => {
+    if (!registry || !ref.current) return;
+    const light = new THREE.PointLight(color, 0, distance, decay);
+    light.matrixWorldAutoUpdate = false;
+    const lamp = { node: ref.current, light, power };
+    registry.lamps.add(lamp);
+    scene.add(light);
+    return () => {
+      registry.lamps.delete(lamp);
+      scene.remove(light);
+      light.dispose();
+    };
+  }, [registry, scene, power, color, distance, decay]);
+  return <group ref={ref} position={position} />;
 }
 
 type PieceProps = Pick<Piece, 'geometry' | 'material'> & Partial<Pick<Piece, 'shadow' | 'order'>>;
