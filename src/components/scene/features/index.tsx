@@ -1,8 +1,9 @@
 import { useQuality } from '../quality';
-import type { Feature } from '../voxel';
+import type { ChunkData, Feature } from '../voxel';
 import { Boo } from './Boo';
 import { LavaEmbers } from '../LavaEmbers';
 import { Critters } from './Critters';
+import { CrownBee } from './CrownBee';
 import { FloatingBook } from './FloatingBook';
 import { GlowSprites } from './Glows';
 import { AnvilGlow, BrazierFlames, CampfireFlames, FurnaceGlow, LanternGlow, TrophyCup } from './Props';
@@ -17,7 +18,7 @@ import { ArcadeScreen, Pennant, seaFrom } from './Weatherwork';
  * Feature registry: biomes (and props) emit typed `Feature` records; this maps each kind to the small component that
  * renders it. To add a feature: add a member to the `Feature` union (`voxel.ts`), write a component here, add a case.
  */
-function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
+function FeatureView({ data, feature, seed }: { data: ChunkData; feature: Feature; seed: string }) {
   const level = useQuality();
   if (level === 0 && ['critters', 'smoke', 'embers'].includes(feature.kind)) return null;
   switch (feature.kind) {
@@ -52,7 +53,11 @@ function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
     case 'trophy':
       return <TrophyCup pos={feature.pos} />;
     case 'critters':
-      return <Critters butterflies={feature.butterflies} fireflies={feature.fireflies} seed={seed} />;
+      return <>
+        <Critters butterflies={feature.butterflies} fireflies={feature.fireflies} seed={seed} />
+        {feature.butterflies.length > 0 && (level >= 3 || seed === 'spawn') &&
+          <CrownBee data={data} patches={feature.butterflies} />}
+      </>;
     case 'glows':
       return <GlowSprites items={feature.items} />;
     case 'flames':
@@ -62,11 +67,11 @@ function FeatureView({ feature, seed }: { feature: Feature; seed: string }) {
   }
 }
 
-export function Features({ features, seed }: { features: Feature[]; seed: string }) {
+export function Features({ data, seed }: { data: ChunkData; seed: string }) {
   return (
     <>
-      {features.map((f, i) => (
-        <FeatureView key={i} feature={f} seed={seed} />
+      {data.features.map((f, i) => (
+        <FeatureView data={data} key={i} feature={f} seed={seed} />
       ))}
     </>
   );

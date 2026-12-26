@@ -1,5 +1,14 @@
 # Project updates
 
+## 2026-12-25
+
+- Added crowned bees that dip over flower patches during daylight and settle with reduced motion.
+- Added occasional cloud koi with staggered leaps, a rare golden leader and quiet intervals around whale breaches.
+- Scaled the new wildlife by render tier and hid it when the renderer is strained.
+- Routed crowned bees around island geometry with smooth climbs and clearance for the full wing sweep.
+- Added `npm run check-bee` to check both gardens over the complete flight cycle, including reduced motion.
+- Documented crowned bees, cloud koi, and `beeFlight` clearance in AGENTS.md and README.
+
 ## 2026-12-22
 
 - Documented the RE:SKY cinematic arrival in README and named the loader SVGs in the handoff.

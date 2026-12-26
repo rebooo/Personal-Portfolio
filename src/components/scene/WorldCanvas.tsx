@@ -20,6 +20,7 @@ import { PostBalloon } from './PostBalloon';
 import { Runner } from './Runner';
 import { Sky } from './Sky';
 import { Whale } from './Whale';
+import { CloudKoi } from './CloudKoi';
 import { useWind } from './features/Weatherwork';
 import { FigureBatches } from './FigureBatches';
 import type { Graphics } from './graphics';
@@ -112,6 +113,7 @@ export default function WorldCanvas({ graphics }: { graphics: Graphics }) {
           <PostBalloon />
           <Runner />
           <Whale />
+          {tier >= 2 && <CloudKoi />}
           <Particles />
           <SkyLanterns />
           <Birds />

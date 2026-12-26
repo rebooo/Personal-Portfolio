@@ -23,6 +23,16 @@ const EVERY = 29;
 const BREACH = 9.5;
 const HEIGHT = 7.4;
 
+function breachAge(t: number) {
+  return (t + EVERY - 6.5) % EVERY;
+}
+
+/** Leave a quiet beat on either side of the whale and its spray. */
+export function quietSea(t: number, duration: number) {
+  const age = breachAge(t);
+  return age > BREACH + 2 && age + duration < EVERY - 2;
+}
+
 function whaleBoxes() {
   const boxes: DecorBox[] = [];
   const lit: DecorBox[] = [];
@@ -167,7 +177,7 @@ export function Whale() {
     const vz = Math.cos(a) * orbit.rz;
 
     // First appearance a few seconds after arrival, then every half minute or so.
-    const into = ((t + EVERY - 6.5) % EVERY) / BREACH;
+    const into = breachAge(t) / BREACH;
     const rise = into < 1 ? Math.sin(Math.PI * into) : 0;
     const depth = -2.9 + rise * HEIGHT;
     g.position.set(x, SEA_LEVEL + (still ? 0.5 : depth), z);

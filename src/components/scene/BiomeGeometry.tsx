@@ -75,7 +75,7 @@ export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
       {vines && <Vines geometry={vines} />}
       {flora && <Flora geometry={flora} />}
       <group ref={life}>
-        <Features features={data.features} seed={chunk.id} />
+        <Features data={data} seed={chunk.id} />
         {level > 0 && data.lavaSurface.length > 0 && <LavaEmbers sources={data.lavaSurface} seed={chunk.id} />}
         {chunk.avatar && <Resident data={data} seed={chunk.id} />}
       </group>
