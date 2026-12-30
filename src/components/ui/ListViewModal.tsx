@@ -10,7 +10,11 @@ import { Stamp } from './Stamp';
 import { CloseIcon } from './icons';
 
 const byDateDesc = (a: Chunk, b: Chunk) => {
-  if (a.date && b.date) return dateKey(b.date).localeCompare(dateKey(a.date));
+  // Plain comparison: these are ISO dates, and `localeCompare` would wake Intl on first open.
+  if (a.date && b.date) {
+    const x = dateKey(a.date), y = dateKey(b.date);
+    return x < y ? 1 : x > y ? -1 : 0;
+  }
   if (a.date) return -1;
   if (b.date) return 1;
   return 0;

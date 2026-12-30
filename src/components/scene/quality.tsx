@@ -48,11 +48,17 @@ export const load = { step: 0, strained: false };
 const Quality = createContext(HIGH);
 export const useQuality = () => useContext(Quality);
 
-/** Frames closer together than this are skipped once the visitor lets go (120 Hz and up settle at 60). */
-const REST_GAP = 10.5;
-/** After this long without input the drifting scene runs at 30, evenly paced. */
-const CALM_MS = 20_000;
-const CALM_GAP = 30;
+/**
+ * Frames closer together than this are skipped once the visitor lets go. It sits between a 120 Hz interval (8.3 ms, so
+ * that settles at 60; 144 at 72, 165 at 82) and a 100 Hz one (10 ms, which keeps every frame), clear of timer jitter.
+ */
+const REST_GAP = 9.2;
+/** How long after the last input the view counts as still: long enough for a camera glide to land. */
+const STILL_MS = 2000;
+/** Empty animation frames that time the display, the longest it can plausibly take, and how long the answer is trusted. */
+const PROBE_FRAMES = 5;
+const SLOWEST_DISPLAY = 34;
+const RECHECK_MS = 60_000;
 
 /**
  * Drive the whole Fiber tree, including simulation and controls, only on frames we will draw.
@@ -72,8 +78,12 @@ export function FrameDriver({ tier, children }: { tier: number; children: ReactN
     // ── Load shedding ──────────────────────────────────────────────────────────────────────────────────────
     let samples = 0, cost = 0, slow = 0, fast = 0;
     let settleUntil = Infinity;
-    /** Best interval the display itself offers (33 ms under a phone's Low Power Mode), and the empty frames left to time it. */
-    let refresh = 0, timedAt = 0, probe = 0, average = 0;
+    /**
+     * Best interval the display itself offers (33 ms under a phone's Low Power Mode). Only frames that draw nothing can
+     * tell, since a slow renderer stretches every other gap. So it is timed before the first draw, behind the loading
+     * screen, and again mid-visit only when a slow spell looks like a 30 Hz cap.
+     */
+    let refresh = Infinity, checkedAt = -Infinity, probe = PROBE_FRAMES, best = Infinity, second = Infinity, average = 0, urgent = false;
     let before = 0, locked = false, patience = 8, raisedAt = -Infinity;
 
     function setStep(step: number, now: number) {
@@ -83,29 +93,36 @@ export function FrameDriver({ tier, children }: { tier: number; children: ReactN
       samples = cost = slow = fast = 0;
       settleUntil = now + 900;
     }
-    function measure(dt: number, now: number) {
+    function measure(dt: number, now: number, still: boolean) {
       if (now < settleUntil) return;
       cost += Math.min(120, dt); // Bound one-off stalls.
       samples++;
       if (cost < 500) return;
       average = cost / samples;
       samples = cost = 0;
-      if (now - timedAt > 300_000) refresh = 0;
+      // Drawn frames beating the estimate prove the display is faster: a cap has lifted.
+      refresh = Math.min(refresh, average);
       slow = average > Math.max(18.5, refresh * 1.12) ? slow + 1 : 0;
-      fast = average < 17.4 ? fast + 1 : 0;
+      fast = average < Math.max(17.4, refresh * 1.04) ? fast + 1 : 0;
       if (slow >= 2 && !locked) {
-        // Before blaming the renderer, time a few empty frames: a capped display is not a slow scene.
-        slow = 0;
-        probe = 5;
-        refresh = Infinity;
-      } else if (fast >= patience && load.step > 0) {
+        // Before blaming the renderer for what could be a 30 Hz cap, time a few empty frames. They hold the picture
+        // still for a moment, so wait until the visitor is not moving the view, but not longer than three seconds.
+        if (average < 30 || average > 40 || now - checkedAt < RECHECK_MS) {
+          slow = 0;
+          shed(now);
+        } else if (still || slow >= 6) {
+          slow = 0;
+          urgent = !still;
+          probe = urgent ? 3 : PROBE_FRAMES;
+          best = second = Infinity;
+        }
+      } else if (fast >= patience && load.step > 0 && still) {
+        // A sharper picture is only swapped in while nothing is moving, so the step is not seen.
         raisedAt = now;
         setStep(load.step - 1, now);
       }
     }
-    function judge(now: number) {
-      timedAt = now;
-      if (average <= Math.max(18.5, refresh * 1.12)) return;
+    function shed(now: number) {
       if (now - raisedAt < 10_000) patience = Math.min(120, patience * 2.5);
       if (load.step === 0) before = average;
       if (load.step < SCALES.length - 1) setStep(load.step + 1, now);
@@ -120,7 +137,7 @@ export function FrameDriver({ tier, children }: { tier: number; children: ReactN
     function tick(now: number) {
       raf = 0;
       if (document.hidden) return;
-      const { sceneReady, listView, selectedId } = useWorldStore.getState();
+      const { sceneReady, listView } = useWorldStore.getState();
       const awake = !sceneReady || interaction.active || now < awakeUntil;
       if (!awake && (listView || motion.matches)) {
         prev = last = samples = cost = 0;
@@ -129,18 +146,33 @@ export function FrameDriver({ tier, children }: { tier: number; children: ReactN
       raf = requestAnimationFrame(tick);
       const gap = prev ? now - prev : 0;
       prev = now;
+      const still = !interaction.active && now - Math.max(lastInput, interaction.lastEnd) > STILL_MS;
+      // A check begun at rest gives way the moment the visitor touches the view.
+      if (probe > 0 && sceneReady && !still && !urgent) probe = 0;
       if (probe > 0) {
-        if (gap > 0) refresh = Math.min(refresh, gap);
-        if (--probe === 0) judge(now);
+        // The second shortest gap counts: one alone may be a late frame catching up.
+        if (gap > 0 && gap < best) [best, second] = [gap, best];
+        else if (gap > 0) second = Math.min(second, gap);
+        if (gap === 0 || --probe > 0) return;
+        last = 0; // The held moment is not animation time.
+        if (sceneReady) {
+          refresh = Math.min(second, SLOWEST_DISPLAY);
+          checkedAt = now;
+          if (average > Math.max(18.5, refresh * 1.12)) shed(now);
+        } else if (second < 25) {
+          refresh = second;
+          checkedAt = now;
+        } else {
+          // Capped at 30 Hz, or only busy building the world. Assume 60: a real cap is found by the check mid-visit.
+          refresh = 1000 / 60;
+        }
         return;
       }
       const dt = last ? now - last : 0;
-      // Not while quality is reduced: only full-rate frames can show there is room to restore it.
-      const calm = !awake && !selectedId && load.step === 0 && now - lastInput > CALM_MS;
-      if (dt > 0 && dt < (awake ? 0 : calm ? CALM_GAP : REST_GAP)) return;
+      if (!awake && dt > 0 && dt < REST_GAP) return;
       last = now;
       if (!sceneReady || settleUntil === Infinity) settleUntil = now + 2500;
-      if (dt > 0 && !calm) measure(dt, now);
+      if (dt > 0) measure(dt, now, still);
       elapsed += dt > 0 ? Math.min(dt, 100) / 1000 : 1 / 60;
 
       // Resizing clears the canvas, so do it in the frame that redraws it.
@@ -154,6 +186,8 @@ export function FrameDriver({ tier, children }: { tier: number; children: ReactN
       if (document.hidden) {
         cancelAnimationFrame(raf);
         raf = prev = last = samples = cost = 0;
+        checkedAt = -Infinity; // The display may be capped, or freed, by the time the visitor returns.
+        locked = false;
         return;
       }
       const { listView } = useWorldStore.getState();

@@ -2,8 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useWorldStore } from '../../state/useWorldStore';
-import { getReducedMotion } from '../../hooks/useReducedMotion';
-import { daylight } from './daylight';
+import { daylight, reducedMotion } from './daylight';
 import { sceneTime } from './motion';
 import { texturePass } from './pass';
 import { mulberry32 } from './voxel';
@@ -142,6 +141,10 @@ vec3 painted(sampler2D strokes, vec2 uv, float aspect) {
   return c * c;
 }`;
 
+/** The meteor's period and how long it shows (the shader's `phase`): while it flies, every frame is repainted. */
+const METEOR_EVERY_S = 23;
+const METEOR_S = 0.9;
+
 const fragment = /* glsl */ `
 ${AIR}
 uniform float stars, time;
@@ -165,7 +168,7 @@ void main() {
     float star = step(max(ray.x, ray.y), .1) + step(.964, v) * step(min(ray.x, ray.y), .1) * step(max(ray.x, ray.y), 1.1);
     col += stars * smoothstep(.02, .5, y) * step(.55, v) * (.55 + .3 * sin(time * 1.65 + v * 64.)) * star * (1. - discAt(uv));
     // A meteor now and then.
-    float phase = mod(time + 5., 23.);
+    float phase = mod(time + 5., ${METEOR_EVERY_S}.);
     vec2 meteor = px / ROWS - vec2(aspect * .3 + phase * .32, .97 - phase * .16);
     float tail = smoothstep(-.14, 0., meteor.x) * step(meteor.x, 0.) * (1. - smoothstep(.001, .0045, abs(meteor.y + meteor.x * .5)));
     col += vec3(.8, .91, 1.) * max(0., stars - .4) * 1.6 * tail * smoothstep(0., .22, phase) * (1. - smoothstep(.54, .85, phase));
@@ -243,12 +246,13 @@ export function Sky() {
   // Before the frame is drawn, after the light has moved.
   useFrame(({ size }, dt) => {
     const sheet = useWorldStore.getState().selectedId !== null && size.width < 768 && (size.height > 570 || size.width <= size.height);
-    horizon.value = getReducedMotion() ? (sheet ? HORIZON_SHEET : HORIZON_OPEN) : THREE.MathUtils.damp(horizon.value, sheet ? HORIZON_SHEET : HORIZON_OPEN, 5, Math.min(dt, 0.1));
+    horizon.value = reducedMotion.matches ? (sheet ? HORIZON_SHEET : HORIZON_OPEN) : THREE.MathUtils.damp(horizon.value, sheet ? HORIZON_SHEET : HORIZON_OPEN, 5, Math.min(dt, 0.1));
     if (Math.abs(horizon.value - (sheet ? HORIZON_SHEET : HORIZON_OPEN)) < 1e-4) horizon.value = sheet ? HORIZON_SHEET : HORIZON_OPEN;
     const aspect = size.width / Math.max(1, size.height);
     const last = seen.current;
     const now = sceneTime.current;
-    if (last.hour === daylight.time && last.horizon === horizon.value && last.aspect === aspect && (now === last.time || now - last.time < REPAINT_S)) return;
+    const meteor = daylight.stars > 0.4 && (now + 5) % METEOR_EVERY_S < METEOR_S;
+    if (last.hour === daylight.time && last.horizon === horizon.value && last.aspect === aspect && (now === last.time || (!meteor && now - last.time < REPAINT_S))) return;
     seen.current = { time: now, hour: daylight.time, horizon: horizon.value, aspect };
     airUniforms.aspect.value = aspect;
     uniforms.time.value = now;

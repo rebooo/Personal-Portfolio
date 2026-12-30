@@ -19,7 +19,8 @@ export function useDialog(
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
-    initialFocus.current?.focus();
+    // Nothing to scroll to, and asking would lay the fresh dialog out early.
+    initialFocus.current?.focus({ preventScroll: true });
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {

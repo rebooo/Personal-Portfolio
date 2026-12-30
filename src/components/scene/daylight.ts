@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { nightFactor, useWorldStore } from '../../state/useWorldStore';
-import { getReducedMotion } from '../../hooks/useReducedMotion';
 
 /**
  * One clock lights the whole world. `useWorldStore().time` runs 0 → 1 (dawn → day → golden hour → sunset → night) and
@@ -81,6 +80,8 @@ export const daylight = {
 };
 
 const RAD = Math.PI / 180;
+/** One live query for the frame loops: asking `matchMedia` every frame allocates a new list each time. */
+export const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 function blend(time: number) {
   let n = 1;
@@ -104,7 +105,7 @@ export function advanceDaylight(dt: number) {
   const goal = useWorldStore.getState().time;
   if (goal === daylight.time) return;
   const gap = goal - daylight.time;
-  if (getReducedMotion() || Math.abs(gap) < 0.0008) {
+  if (reducedMotion.matches || Math.abs(gap) < 0.0008) {
     blend(goal);
     return;
   }

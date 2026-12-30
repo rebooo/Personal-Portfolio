@@ -1,5 +1,27 @@
 # Project updates
 
+## 2026-12-29
+
+- Turned the camera smoothly through Reset; it used to slide sideways and snap about 30° at the end.
+- Kept map pins and Boo's button locked to their islands while the map turns, placed to the device pixel.
+- Eased pins apart when they crowd each other, with some slack so they no longer flicker between positions.
+- Eased the zoom buttons and mouse wheel, and scaled trackpad scrolling by its distance.
+- Made drag momentum the same at every refresh rate.
+- Eased island glides in as well as out.
+- Returned orbit and zoom about two seconds into About Me, even while the character is walking.
+- Kept the idle map at 60 FPS or more on every device instead of dropping to 30 after 20 seconds, and stopped 100 Hz screens from running at 50.
+- Timed the display behind the loading screen, so the picture no longer freezes before most resolution changes.
+- Raised resolution again only while the view is still.
+- Built the islands one at a time and compiled every shader behind the loading screen, which removed the longest startup freezes.
+- Started downloading the map code before the page shell renders.
+- Stopped the whole 3D scene from re-rendering on hover, selection, hour changes and the reveal.
+- Prepared the first letter and its fonts while idle, so the first drawer opens with less of a stall.
+- Replaced the browser date formatter with a month table, removing the stall when the news toast appears.
+- Moved the sun dial's orb by transform and eased it on taps and keys.
+- Repainted the sky every frame while a meteor crosses, and updated bridges every frame while islands move.
+- Smoothed the courier's steps on and off bridges, Boo's spring at low frame rates and the birds' banking.
+- Made the profiler turn the camera exactly, so builds with different drag damping show the same view.
+
 ## 2026-12-25
 
 - Added crowned bees that dip over flower patches during daylight and settle with reduced motion.

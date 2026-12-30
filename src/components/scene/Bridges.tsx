@@ -3,13 +3,13 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { LANDING_Y, bridgeLinks, chunkOrigin, getChunk, landingLocal } from '../../data/loadChunks';
 import { hash01 } from '../../data/hash';
-import { chunkOffsets, motionScale, sceneTime, smoothstep01 } from './motion';
+import { chunkOffsets, motionScale, sceneDt, sceneTime, smoothstep01 } from './motion';
 import { instancedDepth } from './shadows';
 
 export const OVERLAP = 0.16; // planks reach this far onto each landing
 const WIDTH = 0.96; // the landing is 2 columns = 1.0 wide
 const HALF_W = 0.46;
-const PLANK_T = 0.07;
+export const PLANK_T = 0.07;
 const PLANK_STEP = 0.27;
 const SAG = 0.12;
 const POST_H = 0.5;
@@ -312,10 +312,20 @@ export function Bridges() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [links]);
 
-  // Bridge motion is sub-pixel on most frames. Refresh the transforms at most 30 times per second.
+  // Bridge motion is sub-pixel on most frames, so at rest the transforms are refreshed at most 30 times per second.
+  // While an island rises or lifts, they follow it every frame.
   const lastUpdate = useRef(-Infinity);
+  const heights = useMemo(() => new Float32Array(links.length * 2), [links]);
   useFrame(({ clock }) => {
-    if (clock.elapsedTime - lastUpdate.current < 1 / 30 - 0.001) return;
+    let moving = false;
+    for (let n = 0; n < heights.length; n++) {
+      const l = links[n >> 1];
+      const y = chunkOffsets.get(n & 1 ? l.b : l.a)?.y ?? 0;
+      // Faster than any island bobs.
+      if (Math.abs(y - heights[n]) > 0.22 * sceneDt.current) moving = true;
+      heights[n] = y;
+    }
+    if (!moving && clock.elapsedTime - lastUpdate.current < 1 / 30 - 0.001) return;
     lastUpdate.current = clock.elapsedTime;
     update();
   });

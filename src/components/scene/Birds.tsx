@@ -220,7 +220,7 @@ export function Birds() {
       const rate = state.init && dt > 0 ? dyaw / dt : 0;
       state.yaw[i] = yaw;
       const wantBank = THREE.MathUtils.clamp(rate * 0.9, -0.5, 0.5);
-      state.bank[i] += (wantBank - state.bank[i]) * Math.min(1, dt * 3);
+      state.bank[i] += (wantBank - state.bank[i]) * (1 - Math.exp(-3 * dt));
 
       // Offset perpendicular to the heading so paired birds fly side by side.
       const sx = Math.cos(yaw);

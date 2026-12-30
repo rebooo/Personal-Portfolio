@@ -222,7 +222,9 @@ async function measure(profile) {
       const azimuth = controls.getAzimuthalAngle(), t0 = performance.now();
       controls.dispatchEvent({ type: 'start' });
       const rows = await record(duration, () => {
+        controls.enableDamping = false; // land on the angle exactly, so every build shows the same view
         controls.setAzimuthalAngle(azimuth + 0.7 * Math.sin((performance.now() - t0) * Math.PI * 2 / duration));
+        controls.enableDamping = true;
       });
       if (rows.length < 2) throw new Error('Insufficient frames for measurement');
       const [ms, p95] = stat(rows.slice(1).map((r, i) => r.t - rows[i].t));

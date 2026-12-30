@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef } from 'react';
+import { lazy, memo, Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Chunk } from '../../types/chunk';
@@ -25,22 +25,22 @@ const BOB_BLEND_S = 1.6; // fade the bob in after the load-in rise
 const TILT_AMP = 0.006; // rad
 const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 
+/** Never drawn, so it needs no shader (warmup.ts). */
+const UNSEEN = { unseen: true };
+
 interface Props {
   chunk: Chunk;
   /** Load-in order (0 = closest to origin). */
   index: number;
 }
 
-export function ChunkTile({ chunk, index }: Props) {
+export const ChunkTile = memo(function ChunkTile({ chunk, index }: Props) {
   const reduced = useReducedMotion();
   const riseRef = useRef<THREE.Group>(null);
   const liftRef = useRef<THREE.Group>(null);
   const startTime = useRef<number | null>(null);
   const liftY = useRef(0);
 
-  const hovered = useWorldStore((s) => s.hoveredId === chunk.id);
-  const selected = useWorldStore((s) => s.selectedId === chunk.id);
-  const active = hovered || selected;
   // Real layout: grid cell + jitter, elevation, and the tight bounds of the island's actual footprint.
   const layout = useMemo(() => chunkLayout(chunk), [chunk]);
   const position = layout.origin;
@@ -115,7 +115,9 @@ export function ChunkTile({ chunk, index }: Props) {
     rise.rotation.x = TILT_AMP * k * Math.sin(arg * 0.8 + bob.tiltA);
     rise.rotation.z = TILT_AMP * k * Math.sin(arg * 0.7 + bob.tiltB);
 
-    const target = active ? 0.15 : 0;
+    // Read here, not subscribed to: rendering a whole island again would hold up the first frame of the glide to it.
+    const { hoveredId, selectedId } = useWorldStore.getState();
+    const target = hoveredId === chunk.id || selectedId === chunk.id ? 0.15 : 0;
     liftY.current = reduced ? target : THREE.MathUtils.damp(liftY.current, target, 20, dt);
     lift.position.y = liftY.current;
     offset.y = rise.position.y + liftY.current;
@@ -152,6 +154,7 @@ export function ChunkTile({ chunk, index }: Props) {
         <mesh
           position={[boxCx, boxCenterY, boxCz]}
           visible={false}
+          userData={UNSEEN}
           onPointerOver={(e) => {
             e.stopPropagation();
             hoverIn();
@@ -180,4 +183,4 @@ export function ChunkTile({ chunk, index }: Props) {
       </group>
     </group>
   );
-}
+});

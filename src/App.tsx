@@ -6,19 +6,12 @@ import { BooLayer } from './components/ui/BooLayer';
 import { ChunkDrawer } from './components/ui/ChunkDrawer';
 import { ControlsHint } from './components/ui/ControlsHint';
 import { ListViewModal } from './components/ui/ListViewModal';
-import { advanceArrival, dismissArrival, shellReady } from './components/ui/arrival';
+import { dismissArrival, shellReady } from './components/ui/arrival';
 import { MilestoneToast } from './components/ui/MilestoneToast';
 import { Stamp } from './components/ui/Stamp';
 import { hourOf } from './components/ui/SunDial';
 import { TopHud } from './components/ui/TopHud';
 import { useWorldStore } from './state/useWorldStore';
-
-// Keep the portfolio usable even if the separate 3D bundle never arrives.
-const WorldCanvas = lazy(async () => {
-  const world = await import('./components/scene/WorldCanvas');
-  advanceArrival(65);
-  return world;
-});
 
 // Three requires WebGL 2. Reuse this capability check to avoid expensive first frames on software GL.
 function detectGraphics(): Graphics | null {
@@ -32,6 +25,21 @@ function detectGraphics(): Graphics | null {
   } catch {
     return null;
   }
+}
+
+const graphics = detectGraphics();
+// Keep the portfolio usable even if the separate 3D bundle never arrives. It starts loading before the page mounts.
+const world = graphics && import('./components/scene/prebuild').then(m => m.loadWorld(graphics));
+world?.catch(() => {}); // The error boundary reports it once the map renders.
+const WorldCanvas = lazy(() => world!);
+
+/** The boards and the paper take their ink from the sky. */
+function HourInk() {
+  const hour = useWorldStore((s) => hourOf(s.time));
+  useEffect(() => {
+    document.documentElement.dataset.hour = hour;
+  }, [hour]);
+  return null;
 }
 
 function MapFallback({ pending = false }: { pending?: boolean }) {
@@ -49,18 +57,12 @@ function MapFallback({ pending = false }: { pending?: boolean }) {
 }
 
 export default function App() {
-  const [webgl, setWebgl] = useState(detectGraphics);
+  const [webgl, setWebgl] = useState(graphics);
   const [slow, setSlow] = useState(false);
   const sceneReady = useWorldStore((s) => s.sceneReady);
   const openList = useWorldStore((s) => s.openList);
   const fallback = !webgl || (slow && !sceneReady);
   const loading = !fallback && !sceneReady;
-
-  // The boards and the paper take their ink from the sky.
-  const hour = useWorldStore((s) => hourOf(s.time));
-  useEffect(() => {
-    document.documentElement.dataset.hour = hour;
-  }, [hour]);
 
   useEffect(shellReady, []);
   useEffect(() => {
@@ -100,6 +102,7 @@ export default function App() {
         )}
         {fallback && <MapFallback pending={!!webgl} />}
 
+        <HourInk />
         <TopHud />
         <ChunkDrawer />
         <ListViewModal />

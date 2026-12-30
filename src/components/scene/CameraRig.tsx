@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls, OrthographicCamera } from '@react-three/drei';
 import * as THREE from 'three';
@@ -29,7 +29,23 @@ const TARGET_Y = (Y_TOP + Y_BOTTOM) / 2;
 
 const HUD_PAD = 130; // px reserved for HUD / breathing room when fitting vertically
 const NARROW = 768;
-const GLIDE_LAMBDA = 6.5; // ≈ 700 ms to settle
+/** Critically damped glide spring (rad/s): eases in and out, 99 % there after ≈ 0.8 s. */
+const GLIDE_OMEGA = 8.5;
+/** A glide ends once everything is this close: px for the target, log zoom / radians for the view (≈ 0.15 px at 1000 px from the centre). */
+const GLIDE_END_PX = 0.15;
+const GLIDE_END_VIEW = 1.5e-4;
+
+/** Drag inertia (1/s): 8 % per frame at 60 Hz. Twice that while the pointer is down, so the view stays close to the hand. */
+const COAST_LAMBDA = -Math.log(0.92) * 60;
+/** Wheel and button zoom easing (1/s): 90 % there after ≈ 130 ms. */
+const ZOOM_LAMBDA = 18;
+/** Log zoom per 100 px of wheel, one ordinary mouse notch. */
+const ZOOM_NOTCH = -Math.log(0.95) * 0.8;
+/** Log zoom per px of trackpad scrolling, which arrives as many small deltas. */
+const ZOOM_PX = 0.0014;
+/** Most a single wheel event may count for: notches, and log zoom for a trackpad pinch (which reports 100 px per e-fold). */
+const WHEEL_MAX = 3;
+const PINCH_MAX = 0.2;
 /** Desktop drawer insets (px): it runs from below the top HUD to just above the bottom edge. */
 const DRAWER_TOP = 94;
 const DRAWER_BOTTOM = 18;
@@ -44,7 +60,7 @@ const FOLLOW_OMEGA = 1.9;
 const ENTRY_OMEGA = 3.4;
 /** Seconds over which the fly-in stiffness relaxes into the tracking stiffness. */
 const ENTRY_S = 1.8;
-const FOLLOW_ZOOM_LAMBDA = 2.8; // ≈ 1.1 s push-in
+const ENTRY_ZOOM_OMEGA = 4.5; // push-in done as the fly-in ends (ENTRY_S)
 /** Height above his feet that is kept centred (about mid-torso). */
 const BODY_MID = 0.32;
 /** How far ahead of a walking character the camera leads, so he walks into the frame rather than out of it. */
@@ -325,14 +341,17 @@ function findClearView(
   return pick ?? best;
 }
 
-/** One semi-implicit step of a critically damped spring per axis (velocity in `vel`). */
+/** Critically damped spring per axis (velocity in `vel`), solved exactly so it is stable and the same at any frame rate. */
 function springTo(pos: THREE.Vector3, vel: THREE.Vector3, goal: THREE.Vector3, omega: number, dt: number) {
-  const k = omega * omega;
-  const c = 2 * omega;
-  vel.x += ((goal.x - pos.x) * k - vel.x * c) * dt;
-  vel.y += ((goal.y - pos.y) * k - vel.y * c) * dt;
-  vel.z += ((goal.z - pos.z) * k - vel.z * c) * dt;
-  pos.addScaledVector(vel, dt);
+  const decay = Math.exp(-omega * dt);
+  for (let n = 0; n < 3; n++) {
+    const g = goal.getComponent(n);
+    const v = vel.getComponent(n);
+    const e = pos.getComponent(n) - g;
+    const j = (v + omega * e) * dt;
+    pos.setComponent(n, g + (e + j) * decay);
+    vel.setComponent(n, (v - omega * j) * decay);
+  }
 }
 
 const _goal = new THREE.Vector2();
@@ -340,6 +359,10 @@ const _resident = new THREE.Vector3();
 const _feet = new THREE.Vector3();
 const _future = Array.from({ length: LOOKAHEAD }, () => new THREE.Vector3());
 const _off = new THREE.Vector3();
+const _next = new THREE.Vector3();
+const _aim = new THREE.Vector3();
+const _view = new THREE.Vector3();
+const _viewGoal = new THREE.Vector3();
 
 /** Orthographic iso camera + orbit (azimuth), tightly tilt-clamped, with auto-rotate, focus gliding and pan clamps. */
 export function CameraRig() {
@@ -358,6 +381,10 @@ export function CameraRig() {
 
   const frame = useRef<Frame>({ cx: worldBox.cx, cz: worldBox.cz, ty: TARGET_Y, zoom: 1, shiftPx: 0, shiftYPx: 0, follow: false });
   const gliding = useRef(false);
+  /** Glide velocities, carried over when the destination changes: the target's, and (log zoom, azimuth, polar). */
+  const glide = useRef({ vel: new THREE.Vector3(), view: new THREE.Vector3() });
+  /** Zoom that wheel and buttons ease towards (0 = none), and the zoom last set on the way: if it differs, something else took over. */
+  const zoomGoal = useRef({ to: 0, at: 0 });
   /** Follow-camera state: the smoothed focus point, its velocity, and the remaining fly-in (1 → 0). */
   const follow = useRef({
     active: false,
@@ -425,6 +452,37 @@ export function CameraRig() {
     t.set(x, y, z);
   };
 
+  /** Drop any inertia left in the controls, so nothing resumes when they are enabled again after a glide. */
+  const settle = (cam: THREE.Camera, controls: NonNullable<typeof controlsRef.current>) => {
+    _off.copy(cam.position);
+    _next.copy(controls.target);
+    controls.autoRotate = false;
+    controls.enableDamping = false; // an undamped update spends all that is left
+    controls.update();
+    controls.enableDamping = true;
+    cam.position.copy(_off);
+    controls.target.copy(_next);
+    cam.lookAt(_next);
+  };
+
+  /** One glide step of the zoom and the view direction. The direction heads for the opening one on a reset; otherwise it coasts to rest. */
+  const glideView = (cam: THREE.OrthographicCamera, t: THREE.Vector3, zoom: number, omega: number, dt: number) => {
+    const vel = glide.current.view;
+    // From the camera itself: the controls do not refresh their own angles while they are disabled for a glide.
+    _off.copy(cam.position).sub(t);
+    const r = _off.length();
+    const az = Math.atan2(_off.x, _off.z);
+    const polar = Math.acos(THREE.MathUtils.clamp(_off.y / r, -1, 1));
+    _view.set(Math.log(cam.zoom), az, polar);
+    if (resetting.current) _viewGoal.set(Math.log(zoom), az + wrapAngle(Math.atan2(DIR.x, DIR.z) - az), Math.acos(DIR.y));
+    else _viewGoal.set(Math.log(zoom), az + vel.y / omega, polar + vel.z / omega);
+    springTo(_view, vel, _viewGoal, omega, dt);
+    cam.zoom = Math.exp(_view.x);
+    cam.updateProjectionMatrix();
+    viewDir(_view.y, _view.z, _off);
+    cam.position.copy(t).addScaledVector(_off, r);
+  };
+
   /** A new frame for the selection, keeping the follow camera's live focus when it is already tracking. */
   const setFrame = (sel: string | null, w: number, h: number) => {
     const f = frameFor(sel, w, h, fit);
@@ -449,6 +507,8 @@ export function CameraRig() {
 
     const sel = useWorldStore.getState().selectedId;
     setFrame(sel, size.width, size.height);
+    const goal = zoomGoal.current;
+    let zoomTo = 0;
 
     if (placedFor.current !== controls) {
       placedFor.current = controls;
@@ -459,9 +519,16 @@ export function CameraRig() {
       cam.zoom = frame.current.zoom;
     } else {
       // Keep the user's zoom ratio across a resize instead of resetting the view.
-      cam.zoom = THREE.MathUtils.clamp(cam.zoom * (fit / (prevFit.current || fit)), controls.minZoom, controls.maxZoom);
+      const ratio = fit / (prevFit.current || fit);
+      // A zoom still easing carries on.
+      if (goal.to && goal.at === cam.zoom) zoomTo = THREE.MathUtils.clamp(goal.to * ratio, controls.minZoom, controls.maxZoom);
+      cam.zoom = THREE.MathUtils.clamp(cam.zoom * ratio, controls.minZoom, controls.maxZoom);
     }
     prevFit.current = fit;
+    goal.to = zoomTo;
+    goal.at = cam.zoom;
+    glide.current.vel.set(0, 0, 0);
+    glide.current.view.set(0, 0, 0);
     cam.updateProjectionMatrix();
     const g = desiredTarget(frame.current, cam, controls.target, cam.zoom, _goal);
     if (sel) moveTo(cam, controls.target, g.x, g.y, frame.current.ty);
@@ -477,7 +544,16 @@ export function CameraRig() {
 
     const previous = prevSel.current;
     prevSel.current = selectedId;
-    if (previous !== selectedId) follow.current.active = false; // a new selection always flies in afresh
+    if (previous !== selectedId) {
+      if (follow.current.active) {
+        glide.current.vel.copy(follow.current.vel);
+        if (follow.current.orbiting) {
+          glide.current.view.y = follow.current.vAz;
+          glide.current.view.z = follow.current.vPolar;
+        }
+      }
+      follow.current.active = false; // a new selection always flies in afresh
+    }
     setFrame(selectedId, size.width, size.height);
     controls.enablePan = selectedId === null; // while a chunk is framed, panning would fight the tracking
 
@@ -486,7 +562,10 @@ export function CameraRig() {
     lastReset.current = reset;
     if (previous === selectedId && !home) return;
     resetting.current = home;
+    zoomGoal.current.to = 0;
+    settle(cam, controls);
     if (home) {
+      arrival.current = 1;
       driftTime.current = 0;
       if (reducedRef.current) cam.position.copy(controls.target).add(OFFSET);
     }
@@ -505,18 +584,46 @@ export function CameraRig() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId, defaultCamera, reset]);
 
-  useLayoutEffect(() => {
-    const zoom = (event: Event) => {
+  // Wheel and zoom buttons set a goal that the frame loop eases towards. Touch pinch stays with the controls, direct.
+  const canvas = useThree((s) => (s.events.connected as HTMLElement | undefined) ?? s.gl.domElement);
+  useEffect(() => {
+    const zoomBy = (step: number) => {
       const cam = camRef.current;
       const controls = controlsRef.current;
       if (!cam || !controls || !controls.enabled) return;
-      cam.zoom = THREE.MathUtils.clamp(cam.zoom * (event as CustomEvent<number>).detail, controls.minZoom, controls.maxZoom);
-      cam.updateProjectionMatrix();
+      const goal = zoomGoal.current;
+      const from = goal.to && goal.at === cam.zoom ? goal.to : cam.zoom;
+      goal.to = THREE.MathUtils.clamp(from * Math.exp(step), controls.minZoom, controls.maxZoom);
+      if (reducedRef.current) {
+        cam.zoom = goal.to;
+        cam.updateProjectionMatrix();
+      }
+      goal.at = cam.zoom;
+      arrival.current = 1;
       interaction.lastEnd = performance.now();
     };
-    window.addEventListener('map-zoom', zoom);
-    return () => window.removeEventListener('map-zoom', zoom);
-  }, []);
+    const onButton = (event: Event) => zoomBy(Math.log((event as CustomEvent<number>).detail));
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      if (!controlsRef.current?.enabled) return;
+      event.stopPropagation(); // caught on the way down, so the controls' own stepped zoom never sees it
+      if (event.deltaY === 0) return;
+      const lines = event.deltaMode === 1 ? 1 / 3 : event.deltaMode === 2 ? 1 : 0;
+      // A mouse wheel turns in whole notches of 120, whatever px the display scale makes of them.
+      const ticks = -((event as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0) / 120;
+      const notches = ticks && Number.isInteger(ticks) ? ticks : event.deltaY * (lines || ZOOM_PX / ZOOM_NOTCH);
+      zoomBy(event.ctrlKey
+        ? -THREE.MathUtils.clamp(event.deltaY * (lines || 0.01), -PINCH_MAX, PINCH_MAX)
+        : -THREE.MathUtils.clamp(notches, -WHEEL_MAX, WHEEL_MAX) * ZOOM_NOTCH);
+      window.dispatchEvent(new Event('map-steered')); // also wakes the frame loop
+    };
+    window.addEventListener('map-zoom', onButton);
+    canvas.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => {
+      window.removeEventListener('map-zoom', onButton);
+      canvas.removeEventListener('wheel', onWheel, { capture: true });
+    };
+  }, [canvas]);
 
   /**
    * Line of sight while following: when trees, the cottage or another island hide most of him (or are about to, along
@@ -639,17 +746,29 @@ export function CameraRig() {
     cam.position.copy(t).add(_off);
   };
 
+  // Just before the controls update (drei runs them at priority -1). They apply `dampingFactor` once per update, so it has
+  // to follow the frame time; the frame below sets it to 0 again, and pointer events in between only add to the inertia.
+  useFrame((_, rawDt) => {
+    const lambda = interaction.active ? COAST_LAMBDA * 2 : COAST_LAMBDA;
+    if (controlsRef.current) controlsRef.current.dampingFactor = 1 - Math.exp(-lambda * Math.min(rawDt, MAX_DT));
+  }, -2);
+
+  // Mounted ahead of everything that projects with the camera, so it must leave the camera's matrices current.
   useFrame((_, rawDt) => {
     const cam = camRef.current;
     const controls = controlsRef.current;
-    if (!cam || !controls || defaultCamera !== cam || controls.object !== cam) return;
+    if (!cam || !controls || defaultCamera !== cam || controls.object !== cam) {
+      cam?.updateMatrixWorld();
+      return;
+    }
+    controls.dampingFactor = 0;
     const dt = Math.min(rawDt, MAX_DT);
     const t = controls.target;
     const f = frame.current;
     const store = useWorldStore.getState();
 
     if (interaction.active && store.hoveredId !== null) {
-      // A drag began over a chunk: drop its hover state (wheel zoom ends within the same event, so it never gets here).
+      // A drag began over a chunk: drop its hover state (wheel zoom never counts as active).
       store.hover(null);
       document.body.style.cursor = '';
     }
@@ -669,6 +788,18 @@ export function CameraRig() {
       }
     }
 
+    const z = zoomGoal.current;
+    if (z.to) {
+      if (z.at !== cam.zoom || gliding.current) z.to = 0; // a pinch or a glide took over
+      else {
+        const left = Math.log(z.to / cam.zoom);
+        cam.zoom = Math.abs(left) < GLIDE_END_VIEW ? z.to : cam.zoom * Math.exp(left * (1 - Math.exp(-ZOOM_LAMBDA * dt)));
+        cam.updateProjectionMatrix();
+        if (cam.zoom === z.to) z.to = 0;
+        z.at = cam.zoom;
+      }
+    }
+
     if (f.follow && store.selectedId !== null) {
       // ── About Me: follow the owner's character with a critically damped spring (no overshoot, eased start). ──
       const fl = follow.current;
@@ -676,7 +807,8 @@ export function CameraRig() {
         // Start from whatever is in the middle of the free area right now, so the fly-in never jumps.
         screenShift(f, cam, t, cam.zoom, _goal);
         fl.pos.set(t.x - _goal.x, t.y, t.z - _goal.y);
-        fl.vel.set(0, 0, 0);
+        fl.vel.copy(glide.current.vel);
+        glide.current.vel.set(0, 0, 0);
         fl.entry = 1;
         fl.active = true;
         fl.check = 0;
@@ -709,11 +841,12 @@ export function CameraRig() {
       f.ty = fl.pos.y;
       keepInSight(cam, t, dt);
       if (gliding.current) {
-        // Fly-in: push the zoom in gently; user input resumes once he is framed.
-        cam.zoom = THREE.MathUtils.damp(cam.zoom, f.zoom, FOLLOW_ZOOM_LAMBDA, dt);
-        cam.updateProjectionMatrix();
-        if (fl.pos.distanceTo(goal) < 0.12 && Math.abs(cam.zoom - f.zoom) < f.zoom * 0.01) {
+        // Fly-in: push the zoom in gently; user input resumes once it is over. The spring goes on tracking him, always a
+        // little behind while he walks, so its distance says nothing about being done.
+        glideView(cam, t, f.zoom, ENTRY_ZOOM_OMEGA, dt);
+        if (fl.entry === 0 && Math.abs(cam.zoom - f.zoom) < f.zoom * 0.002) {
           gliding.current = false;
+          glide.current.view.set(0, 0, 0);
           controls.enabled = true;
         }
       }
@@ -722,45 +855,31 @@ export function CameraRig() {
       moveTo(cam, t, g.x, g.y, f.ty);
       cam.lookAt(t);
     } else if (gliding.current) {
-      if (resetting.current) {
-        // From the camera itself: the controls do not refresh their own angles while they are disabled for a glide.
-        _off.copy(cam.position).sub(t);
-        const az = Math.atan2(_off.x, _off.z);
-        const polar = Math.acos(THREE.MathUtils.clamp(_off.y / _off.length(), -1, 1));
-        const turn = wrapAngle(Math.atan2(DIR.x, DIR.z) - az);
-        const tilt = Math.acos(DIR.y) - polar;
-        const k = 1 - Math.exp(-GLIDE_LAMBDA * dt);
-        viewDir(az + turn * k, polar + tilt * k, _off);
-        cam.position.copy(t).addScaledVector(_off, DIST);
-        if (Math.abs(turn) + Math.abs(tilt) < 0.002) {
-          cam.position.copy(t).add(OFFSET);
-          resetting.current = false;
-        }
-      }
-      cam.zoom = THREE.MathUtils.damp(cam.zoom, f.zoom, GLIDE_LAMBDA, dt);
-      cam.updateProjectionMatrix();
+      const { vel, view } = glide.current;
+      glideView(cam, t, f.zoom, GLIDE_OMEGA, dt);
       // The goal depends on the live zoom (shift in px → world units), so it is recomputed every frame.
       const g = desiredTarget(f, cam, t, cam.zoom, _goal);
-      moveTo(
-        cam,
-        t,
-        THREE.MathUtils.damp(t.x, g.x, GLIDE_LAMBDA, dt),
-        THREE.MathUtils.damp(t.z, g.y, GLIDE_LAMBDA, dt),
-        THREE.MathUtils.damp(t.y, f.ty, GLIDE_LAMBDA, dt),
-      );
+      _aim.set(g.x, f.ty, g.y);
+      springTo(_next.copy(t), vel, _aim, GLIDE_OMEGA, dt);
+      moveTo(cam, t, _next.x, _next.z, _next.y);
       if (
-        !resetting.current && Math.abs(t.x - g.x) < 0.004 &&
-        Math.abs(t.z - g.y) < 0.004 &&
-        Math.abs(t.y - f.ty) < 0.004 &&
-        Math.abs(cam.zoom - f.zoom) < f.zoom * 0.002
+        t.distanceTo(_aim) * cam.zoom < GLIDE_END_PX &&
+        vel.length() * cam.zoom < GLIDE_END_PX * GLIDE_OMEGA &&
+        _view.distanceTo(_viewGoal) < GLIDE_END_VIEW &&
+        view.length() < GLIDE_END_VIEW * GLIDE_OMEGA
       ) {
         cam.zoom = f.zoom;
         cam.updateProjectionMatrix();
+        if (resetting.current) cam.position.copy(t).add(OFFSET);
         desiredTarget(f, cam, t, cam.zoom, _goal);
         moveTo(cam, t, _goal.x, _goal.y, f.ty);
+        vel.set(0, 0, 0);
+        view.set(0, 0, 0);
+        resetting.current = false;
         gliding.current = false;
         controls.enabled = true;
       }
+      cam.lookAt(t); // the controls only turn the camera while they are enabled
     } else if (store.selectedId !== null) {
       // Selected chunk: keep it framed in the free area while the user orbits / zooms (rotation pivots on the chunk).
       const g = desiredTarget(f, cam, t, cam.zoom, _goal);
@@ -803,6 +922,7 @@ export function CameraRig() {
       driftTime.current += stepTime;
       controls.autoRotateSpeed = AUTO_ROTATE_SPEED * Math.cos(driftTime.current * 0.105) * stepTime * 60;
     }
+    cam.updateMatrixWorld();
   });
 
   return (
@@ -819,7 +939,6 @@ export function CameraRig() {
         ref={controlsRef}
         makeDefault
         enableDamping
-        dampingFactor={0.08}
         rotateSpeed={0.5}
         zoomSpeed={0.8}
         screenSpacePanning={false}

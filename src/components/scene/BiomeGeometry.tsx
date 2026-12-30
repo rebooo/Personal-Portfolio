@@ -1,20 +1,18 @@
-import { useMemo, useRef } from 'react';
+import { memo, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { Chunk } from '../../types/chunk';
 import { generateChunk } from './biomes';
 import { Features } from './features';
-import { stillLamps } from './features/Props';
 import { Flora } from './features/Weatherwork';
 import { Resident } from './features/Resident';
+import { islandMesh } from './islandMesh';
 import { chunkLayout } from './layout';
 import { LavaEmbers } from './LavaEmbers';
-import { lampBaker } from './lamps';
-import { KIND, boxesGeometry, meshGrid } from './mesher';
 import { DecorMesh, GlowDecorMesh, GlowMesh, LandMesh, SolidMesh, WaterMesh, useDisposeGeometries } from './VoxelMeshes';
 import { HIGH, useQuality } from './quality';
 import { SEA_LEVEL } from './skyLayers';
-import { Vines, vineBoxes, vinesGeometry } from './Vines';
+import { Vines } from './Vines';
 
 const _centre = new THREE.Vector3();
 
@@ -22,28 +20,12 @@ const _centre = new THREE.Vector3();
  * Procedural visual for a chunk. The grid is meshed once (face-culled) into ONE opaque, ONE emissive and ONE water
  * geometry. Below the `high` tier, props, vines, grass and lamplight fold into the opaque mesh. Features animate separately.
  */
-export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
+export const BiomeGeometry = memo(function BiomeGeometry({ chunk }: { chunk: Chunk }) {
   const level = useQuality();
   const merged = level < HIGH;
   const data = useMemo(() => generateChunk(chunk), [chunk]);
-  const meshed = useMemo(() => {
-    if (!merged) return meshGrid(data.grid);
-    const vines = vineBoxes(data.vines);
-    return meshGrid(data.grid, {
-      boxes: [
-        { boxes: data.decor, kind: KIND.box },
-        { boxes: data.flora, kind: KIND.flora, extras: data.floraSway },
-        { ...vines, kind: KIND.vine },
-        { boxes: [...data.glowDecor, ...stillLamps(data.features)], kind: KIND.glowBox },
-      ],
-      lampAt: lampBaker(data.features),
-    });
-  }, [data, merged]);
-  const decor = useMemo(() => merged ? null : boxesGeometry(data.decor), [data, merged]);
-  const glowDecor = useMemo(() => merged ? null : boxesGeometry(data.glowDecor), [data, merged]);
-  const vines = useMemo(() => merged ? null : vinesGeometry(data.vines), [data, merged]);
-  const flora = useMemo(() => merged ? null : boxesGeometry(data.flora, data.floraSway), [data, merged]);
-  useDisposeGeometries([flora, meshed.solid, meshed.glow, meshed.water, decor, glowDecor, vines]);
+  const { solid, glow, water, decor, glowDecor, vines, flora } = useMemo(() => islandMesh(data, merged), [data, merged]);
+  useDisposeGeometries([flora, solid, glow, water, decor, glowDecor, vines]);
 
   // Everything small that lives here goes unsent while the island is off screen. The land itself stays: Three culls it
   // for the camera, and its long shadows may still reach into view.
@@ -67,11 +49,11 @@ export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
 
   return (
     <group>
-      {meshed.solid && (merged ? <LandMesh geometry={meshed.solid} /> : <SolidMesh geometry={meshed.solid} />)}
+      {solid && (merged ? <LandMesh geometry={solid} /> : <SolidMesh geometry={solid} />)}
       {decor && <DecorMesh geometry={decor} />}
       {glowDecor && <GlowDecorMesh geometry={glowDecor} />}
-      {meshed.glow && <GlowMesh geometry={meshed.glow} />}
-      {meshed.water && <WaterMesh geometry={meshed.water} />}
+      {glow && <GlowMesh geometry={glow} />}
+      {water && <WaterMesh geometry={water} />}
       {vines && <Vines geometry={vines} />}
       {flora && <Flora geometry={flora} />}
       <group ref={life}>
@@ -81,4 +63,4 @@ export function BiomeGeometry({ chunk }: { chunk: Chunk }) {
       </group>
     </group>
   );
-}
+});

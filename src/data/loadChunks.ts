@@ -196,11 +196,14 @@ export function dateKey(date: string): string {
   return date.length === 7 ? `${date}-01` : date;
 }
 
+/** A table, not `toLocaleDateString`: waking Intl costs a phone some 50 ms, mid-visit. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
 export function formatDate(date?: string): string {
   if (!date) return '';
   const d = new Date(`${dateKey(date)}T00:00:00`);
   if (Number.isNaN(d.getTime())) return date;
-  return d.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+  return `${MONTHS[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 export const worldBounds = (() => {

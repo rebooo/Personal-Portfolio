@@ -58,7 +58,10 @@ button, a { cursor: pointer; }
 .sun-dial .sky { position: absolute; inset: 0; background:
   linear-gradient(#0000 78%, #ffffff2e 78%),
   linear-gradient(90deg, #93a2df, #f2b9c0 12%, #7cc4e8 28%, #58b1e4 42%, #f4b183 60%, #e76f6d 74%, #4a3f86 86%, #131c4c); }
-.sun-dial .orb { position: absolute; width: 22px; height: 22px; margin: -11px; filter: drop-shadow(0 0 5px #fff3b0); pointer-events: none; }
+/* Moved by transform, so the glowing orb is painted once. Taps and keys ease; a drag tracks the finger. */
+.sun-dial .track { position: absolute; inset: 0 15px; pointer-events: none; will-change: transform; transition: transform .25s ease-out; }
+.sun-dial .track[data-drag] { transition: none; }
+.sun-dial .orb { position: absolute; top: 0; left: 0; width: 22px; height: 22px; margin: -11px; filter: drop-shadow(0 0 5px #fff3b0); }
 .sun-dial input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: grab; }
 .sun-dial input:active { cursor: grabbing; }
 .sun-dial:has(:focus-visible) { outline: 3px solid var(--gold); outline-offset: 5px; }

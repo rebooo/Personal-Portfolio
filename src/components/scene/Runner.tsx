@@ -2,7 +2,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { COLUMNS as N, VOXEL, bridgeLinks, chunks, getChunk } from '../../data/loadChunks';
-import { OVERLAP, allLinks, deckPoint, stonePoint, type Link } from './Bridges';
+import { OVERLAP, PLANK_T, allLinks, deckPoint, stonePoint, type Link } from './Bridges';
 import { Part, Person, b, emptyRig, personParts, turnTo, useParts, type Rig } from './features/Figure';
 import { cellOf, centre, chaikin, routesFrom, walkGrid, yawTo, type Pt } from './features/walk';
 import { chunkLayout, type ChunkLayout } from './layout';
@@ -19,6 +19,9 @@ const SPEED = 1.05;
 const HOP_S = 0.46;
 const REST_S = 0.1;
 const STOP_S = 3.2;
+/** The deck's surface stands this far above the landings; he steps up and down it over `STEP_UP` of the way. */
+const DECK = PLANK_T / 2;
+const STEP_UP = 0.2;
 
 type Act =
   | { kind: 'walk'; at: ChunkLayout; pts: Pt[]; cum: number[] }
@@ -170,7 +173,8 @@ export function Runner() {
     let moving = 0;
     let air = 0;
     let hold = 0;
-    let done = false;
+    /** Seconds past the end of this act, carried into the next so he never stalls for a frame. */
+    let over = -1;
     let yaw = s.yaw;
     const from = _p.copy(g.position);
 
@@ -182,7 +186,7 @@ export function Runner() {
         p = act.p;
         yaw = act.face;
         hold = smoothstep01((s.t - 0.35) / 0.35) * (1 - smoothstep01((s.t - STOP_S + 0.5) / 0.3));
-        done = s.t >= STOP_S;
+        over = s.t - STOP_S;
       } else {
         const total = act.cum[act.cum.length - 1];
         const d = Math.min(total, s.t * SPEED);
@@ -193,7 +197,7 @@ export function Runner() {
         p = [a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k];
         yaw = yawTo(a, c);
         moving = 1;
-        done = d >= total;
+        over = s.t - total / SPEED;
       }
       const cell = cellOf(p[0], p[1]);
       const ground = cell >= 0 && act.at.data.mask[cell] ? act.at.data.heights[cell] * VOXEL : 1.5;
@@ -202,8 +206,9 @@ export function Runner() {
     } else if (act.kind === 'bridge') {
       const f = Math.min(1, (s.t * SPEED) / act.length);
       deckPoint(act.link, act.forward ? f : 1 - f, g.position);
+      g.position.y -= DECK * (1 - smoothstep01((Math.min(f, 1 - f) * act.length) / STEP_UP));
       moving = 1;
-      done = f >= 1;
+      over = s.t - act.length / SPEED;
       yaw = Math.atan2(g.position.x - from.x, g.position.z - from.z);
       s.y = 1.5;
     } else {
@@ -215,16 +220,18 @@ export function Runner() {
       const at = (n: number) => (act.forward ? n - 1 : act.link.stones - n);
       stonePoint(act.link, at(i), _p);
       stonePoint(act.link, at(i + 1), _q);
+      if (i === 0) _p.y -= DECK;
+      if (i === count - 1) _q.y -= DECK;
       yaw = Math.atan2(_q.x - _p.x, _q.z - _p.z);
       g.position.lerpVectors(_p, _q, k);
       g.position.y += Math.sin(Math.PI * k) * 0.3;
       air = Math.sin(Math.PI * k);
-      done = s.t >= count * beat;
+      over = s.t - count * beat;
       s.y = 1.5;
     }
-    if (done) {
+    if (over >= 0) {
       s.n = (s.n + 1) % acts.length;
-      s.t = 0;
+      s.t = over;
     }
     g.visible = [...chunkOffsets.values()].every((o) => o.ready);
 

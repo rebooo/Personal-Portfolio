@@ -65,8 +65,12 @@ export function Boo({ id, pos, peek, yaw, bath = false }: { id: string; pos: Vec
     const goal = found || bath || ms === 0 ? 1 : st.up && st.fright === 0 ? 1 : 0;
     // Underdamped spring: pops up with a wobble, ducks quickly.
     const k = goal > st.out ? 70 : 150;
-    st.vel += ((goal - st.out) * k - st.vel * 9.5) * Math.min(dt, 0.033);
-    st.out = ms === 0 ? goal : THREE.MathUtils.clamp(st.out + st.vel * Math.min(dt, 0.033), -0.05, 1.25);
+    const steps = Math.max(1, Math.ceil(dt / 0.033));
+    const h = dt / steps;
+    for (let n = 0; n < steps; n++) {
+      st.vel += ((goal - st.out) * k - st.vel * 9.5) * h;
+      st.out = ms === 0 ? goal : THREE.MathUtils.clamp(st.out + st.vel * h, -0.05, 1.25);
+    }
 
     const free = found ? (st.joy < 0 ? 1 : smoothstep01((st.joy - 0.7) / 1.4)) : 0;
     const roam = free * (bath ? 0 : 1);
@@ -101,8 +105,9 @@ export function Boo({ id, pos, peek, yaw, bath = false }: { id: string; pos: Vec
         g.getWorldPosition(st.world);
         st.world.y += 0.25;
         st.world.project(camera);
-        const x = Math.round(((1 + st.world.x) * size.width) / 2);
-        const y = Math.round(((1 - st.world.y) * size.height) / 2);
+        const dpr = window.devicePixelRatio;
+        const x = Math.round(((1 + st.world.x) * size.width * dpr) / 2) / dpr;
+        const y = Math.round(((1 - st.world.y) * size.height * dpr) / 2) / dpr;
         if (st.node !== pin.node || st.x !== x || st.y !== y) {
           pin.node.style.transform = `translate3d(${x}px,${y}px,0) translate(-50%,-50%)`;
           st.x = x;

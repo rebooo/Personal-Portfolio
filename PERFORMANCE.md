@@ -31,9 +31,9 @@ Chosen once from the GPU name, pointer type, cores and memory. Materials, lights
 | Low | 1.5 | 900,000 | 1 | 1024 × 768 | 20 Hz | 0.95 | Budget phone, old laptop |
 | Minimal | 1 | 320,000 | 0.75 | Off | – | 1.60 | No GPU |
 
-**Under load** only the resolution moves: 100, 86, 73, then 60 %. The last step also hides drifting particles, refreshes shadows at 8 Hz and enlarges cloud blocks. Before the first step down, five empty frames time the display itself, so a 30 Hz cap costs no quality. If the last step brings no improvement, pixels were not the problem and the resolution goes back up. Recovery needs four steady seconds, and longer each time it fails.
+**Under load** only the resolution moves: 100, 86, 73, then 60 %. The last step also hides drifting particles, refreshes shadows at 8 Hz and enlarges cloud blocks. Five empty frames behind the loading screen time the display. A slow spell that looks like a 30 Hz cap is timed once more, at most once a minute: when the view rests, or with three frames after three seconds of steady movement. So a cap costs no quality. If the last step brings no improvement, pixels were not the problem and the resolution goes back up. Recovery needs four steady seconds, and longer each time it fails.
 
-**Pacing.** Full display rate while touched, 60 at rest, an even 30 after 20 seconds without input. Hidden tabs, lists and settled reduced motion draw nothing.
+**Pacing.** Full display rate while touched. At rest, displays of 120 Hz and up draw every second or third frame and slower ones draw every frame, so 60 to 120 Hz screens never fall below 60. Hidden tabs, lists and settled reduced motion draw nothing.
 
 ## Measurements
 
@@ -63,7 +63,7 @@ Medians of three interleaved rounds, taken just before the last small fixes (lan
 
 | Case | Original | Previous | Now |
 | --- | --- | --- | --- |
-| Idle on a 60 Hz phone | 60 FPS | about 20 FPS | 60 FPS, 30 after 20 s |
+| Idle on a 60 Hz phone | 60 FPS | about 20 FPS | 60 FPS |
 | iPhone in Low Power Mode (30 Hz) | 682×1477 | 292×633 | 780×1688 |
 | No GPU, 8× CPU, map | 2.4 FPS | 50 FPS | 49 FPS (one run after the last change) |
 | Ready, iPhone profile | 1906 ms | 1551 ms | 1756 ms |
@@ -73,6 +73,28 @@ Medians of three interleaved rounds, taken just before the last small fixes (lan
 The desktop start is slower only while Windows compiles the shaders for the first time. With a warm shader cache it takes about 700 ms, against 630 ms for the previous build.
 
 **This is not 100× faster.** Against the original, frames cost 1.8 to 2.1× less on the emulated laptop and phones at equal or higher resolution on all but the budget phone. Rendering without a GPU is about 20× faster, at a lower resolution. Nothing here was measured on a physical phone.
+
+## Freezes and motion, December 29, 2026
+
+Measured before and after the `smoother-motion` work, with builds alternating and medians of three. Timings are milliseconds on the phone profile (4× CPU) unless noted.
+
+| Case | Before | After |
+| --- | ---: | ---: |
+| Longest startup task | 845 | 225 |
+| Total blocking time at startup | 2075 | 675 |
+| Ready | 2778 | 2462 |
+| Ready, desktop | 2298 | 1119 |
+| Longest task when the news toast appears | 78 | none over 50 |
+| First drawer, longest task | 93 | 59 |
+| Worst frame gap dragging the dial into night | 39 | 18 |
+| Largest turn in one frame of Reset | 30.4° | 1.6° |
+| Pin error in a fast drag, desktop / phone, median | 147 / 14 px | 0.4 / 0.1 px |
+| Zoom button, largest change in one frame | 25 % | 6 % |
+| Idle on a 100 Hz display | 51 FPS | 98 FPS |
+
+- **Frame cost did not fall.** Steady CPU time and draws are about the same as before.
+- **Pins are the dearest thing on a moving map.** Hiding them cuts GPU time by about 40 to 50 %. Above 200 FPS the new build costs about 0.5 ms more, because its pins move on every frame. Capped at 60 it does not (about 2.2 ms against 2.8 before).
+- **Idle phones draw twice as many frames** after 20 seconds as before, which costs battery.
 
 ## Method and limits
 
