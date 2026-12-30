@@ -2,6 +2,7 @@
 
 ## 2026-12-29
 
+- Documented the eased camera controls, idle frame rate and sliced startup in README.
 - Turned the camera smoothly through Reset; it used to slide sideways and snap about 30° at the end.
 - Kept map pins and Boo's button locked to their islands while the map turns, placed to the device pixel.
 - Eased pins apart when they crowd each other, with some slack so they no longer flicker between positions.
