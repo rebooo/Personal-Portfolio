@@ -1,5 +1,11 @@
 # Project updates
 
+## 2026-12-31
+
+- Turned the root AGENTS.md into a short job-to-folder router.
+- Moved the loading screen, UI, scene and character rules into an AGENTS.md in each folder, and added a file map for the scene.
+- Pointed the README's handoff links at the new files.
+
 ## 2026-12-29
 
 - Documented the eased camera controls, idle frame rate and sliced startup in README.

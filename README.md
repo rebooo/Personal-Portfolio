@@ -21,11 +21,11 @@ Pushes to `main` deploy the production build to [reboo.win](https://reboo.win) v
 
 ### Loading screen
 
-Before React mounts, `index.html` paints a sunset ascent: the **RE:SKY** pixel title, a striped hot-air balloon with a visitor and pet penguin in the basket, layered clouds and a milestone-driven progress bar. Styles and inlined SVG artwork live in [`src/arrival/`](src/arrival/); milestones and exit timing are in [`src/components/ui/arrival.ts`](src/components/ui/arrival.ts). A ready map triggers a cloud-canopy wipe into the islands; reduced motion skips the ride and shows confirmed progress only. See [AGENTS.md](AGENTS.md) for animation names, cleanup rules and fallback behaviour.
+Before React mounts, `index.html` paints a sunset ascent: the **RE:SKY** pixel title, a striped hot-air balloon with a visitor and pet penguin in the basket, layered clouds and a milestone-driven progress bar. Styles and inlined SVG artwork live in [`src/arrival/`](src/arrival/); milestones and exit timing are in [`src/components/ui/arrival.ts`](src/components/ui/arrival.ts). A ready map triggers a cloud-canopy wipe into the islands; reduced motion skips the ride and shows confirmed progress only. See [src/arrival/AGENTS.md](src/arrival/AGENTS.md) for animation names, cleanup rules and fallback behaviour.
 
 ### Performance
 
-The scene picks one of five quality tiers from hardware hints. Every device with a GPU keeps the painted terrain, sun shadows, antialiasing and lamplight; tiers differ mostly in resolution and shadow detail, and sustained load lowers the resolution further until it passes. The idle map keeps at least 60 FPS where the display can. Islands are built one at a time and shaders are compiled behind the loading screen. For measurements, profiler usage and the limits of emulated devices, see [PERFORMANCE.md](PERFORMANCE.md). Scene contributors should read `quality.tsx`, `mesher.ts` and the performance bullets in [AGENTS.md](AGENTS.md).
+The scene picks one of five quality tiers from hardware hints. Every device with a GPU keeps the painted terrain, sun shadows, antialiasing and lamplight; tiers differ mostly in resolution and shadow detail, and sustained load lowers the resolution further until it passes. The idle map keeps at least 60 FPS where the display can. Islands are built one at a time and shaders are compiled behind the loading screen. For measurements, profiler usage and the limits of emulated devices, see [PERFORMANCE.md](PERFORMANCE.md). Scene contributors should read `quality.tsx`, `mesher.ts` and the performance rules in [the scene AGENTS.md](src/components/scene/AGENTS.md).
 
 ## Add a chunk
 
